@@ -1,11 +1,14 @@
-const CACHE_VERSION = 'klassiek-pos-v1.0.0';
+const CACHE_VERSION = 'klassiek-pos-v1.0.1';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
 const CORE_URLS = [
   '/',
   '/manifest.webmanifest',
-  '/icons/klassiek-icon.svg',
+  '/icons/klassiek-logo.png',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {

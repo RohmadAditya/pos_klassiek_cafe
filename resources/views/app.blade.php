@@ -9,8 +9,8 @@
   <title>Klassiek POS — Sistem Kasir, Gudang & Keuangan Kafe</title>
 
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="/icons/klassiek-icon.svg" />
-  <link rel="apple-touch-icon" href="/icons/klassiek-icon.svg" />
+  <link rel="icon" type="image/png" href="/icons/icon-192x192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
   @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -28,18 +28,11 @@
     <!-- ==================== LEFT SIDEBAR (Espresso #3E2415 + Brass #B87A3D) ==================== -->
     <aside id="appSidebar" class="fixed lg:static inset-y-0 left-0 z-50 w-[256px] shrink-0 bg-[#3E2415] text-[#FAF6F0] lg:rounded-2xl border-r lg:border border-[#2A170D] shadow-float flex flex-col h-full transform -translate-x-full lg:translate-x-0 transition-all duration-300 ease-out">
 
-      <!-- Brand Logo Header (Klassiek Windmill Tower) -->
+      <!-- Brand Logo Header (Klassiek) -->
       <div class="px-4 pt-4 pb-3.5 flex items-center justify-between shrink-0 border-b border-white/10">
         <button onclick="window.KlassiekApp?.navigateTo('default')" class="flex items-center gap-2.5 group focus:outline-none text-left min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-[#2A170D] border border-[#B87A3D]/50 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-            <svg width="22" height="22" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <path d="M52 104L57 52H71L76 104H52Z" fill="#FAF6F0"/>
-              <path d="M55 52L64 36L73 52H55Z" fill="#B87A3D"/>
-              <rect x="59" y="80" width="10" height="24" rx="5" fill="#3E2415"/>
-              <path d="M64 48L36 24L41 19L64 44L87 19L92 24L64 48Z" fill="#B87A3D"/>
-              <path d="M64 48L36 72L41 77L64 52L87 77L92 72L64 48Z" fill="#FAF6F0" fill-opacity="0.92"/>
-              <circle cx="64" cy="48" r="4" fill="#3E2415"/>
-            </svg>
+          <div class="w-10 h-10 rounded-xl bg-white border border-[#B87A3D]/50 flex items-center justify-center shrink-0 shadow-sm overflow-hidden p-0.5 group-hover:scale-105 transition-transform">
+            <img src="/icons/klassiek-logo.png" alt="Klassiek Logo" class="w-full h-full object-contain" />
           </div>
           <div class="sidebar-label min-w-0">
             <span class="font-brand font-bold text-[18px] tracking-wide text-[#FAF6F0] block leading-none">KLASSIEK</span>

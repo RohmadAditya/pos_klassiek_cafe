@@ -12,15 +12,8 @@ export function renderLoginView(onSuccess) {
       <div class="w-full max-w-md bg-white rounded-3xl border border-[#E5DACB] shadow-float overflow-hidden animate-fade-up">
         <!-- Header Espresso Banner -->
         <div class="bg-[#3E2415] px-7 py-7 text-center relative overflow-hidden">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-[#2A170D] border border-[#B87A3D]/60 flex items-center justify-center shadow-md mb-3">
-            <svg width="34" height="34" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M52 104L57 52H71L76 104H52Z" fill="#FAF6F0"/>
-              <path d="M55 52L64 36L73 52H55Z" fill="#B87A3D"/>
-              <rect x="59" y="80" width="10" height="24" rx="5" fill="#3E2415"/>
-              <path d="M64 48L36 24L41 19L64 44L87 19L92 24L64 48Z" fill="#B87A3D"/>
-              <path d="M64 48L36 72L41 77L64 52L87 77L92 72L64 48Z" fill="#FAF6F0" fill-opacity="0.92"/>
-              <circle cx="64" cy="48" r="4" fill="#3E2415"/>
-            </svg>
+          <div class="w-20 h-20 mx-auto rounded-2xl bg-white border border-[#B87A3D]/60 flex items-center justify-center shadow-md mb-3 overflow-hidden p-1.5">
+            <img src="/icons/klassiek-logo.png" alt="Klassiek Logo" class="w-full h-full object-contain" />
           </div>
           <h1 class="font-brand font-bold text-2xl tracking-wider text-[#FAF6F0]">KLASSIEK</h1>
           <p class="text-xs text-[#E5DACB]/85 mt-1">authentic coffee and traditional drinks · POS PWA</p>
