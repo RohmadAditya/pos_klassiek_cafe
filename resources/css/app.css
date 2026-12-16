@@ -195,6 +195,15 @@ body {
   pointer-events: none;
   box-shadow: 0 6px 16px rgba(42, 23, 13, 0.24);
 }
+[data-tooltip][data-tooltip-pos="bottom"]:hover::after {
+  bottom: auto;
+  top: calc(100% + 7px);
+}
+
+.kpi-card:hover {
+  position: relative;
+  z-index: 30;
+}
 
 /* 58mm Thermal Receipt Preview Container (48mm effective / 32 chars monospace) */
 .receipt-58mm {

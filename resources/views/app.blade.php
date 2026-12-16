@@ -93,21 +93,21 @@
         <!-- Right: Connection Status + Queue, Printer Status, Alerts, User Profile -->
         <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <!-- Connection Status & Offline Queue Badge -->
-          <button id="pwaSyncBadgeBtn" onclick="window.KlassiekApp?.triggerManualSync()" data-tooltip="Status Koneksi & Sinkronisasi PWA" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-all">
+          <button id="pwaSyncBadgeBtn" onclick="window.KlassiekApp?.triggerManualSync()" data-tooltip="Status Koneksi & Sinkronisasi PWA" data-tooltip-pos="bottom" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-all">
             <span id="pwaStatusDot" class="w-2 h-2 rounded-full"></span>
             <span id="pwaStatusLabel" class="hidden md:inline">Online (Tersinkron)</span>
             <span id="pwaQueueCountBadge" class="hidden px-1.5 py-0.2 rounded-full bg-[#B87A3D] text-white text-[10px] font-bold font-finance">0</span>
           </button>
 
           <!-- Printer 58mm Quick Modal -->
-          <button id="printerHeaderBtn" onclick="window.KlassiekApp?.openPrinterStatusModal()" data-tooltip="Printer Thermal 58mm" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F3ECE1]/80 hover:bg-[#F3ECE1] border border-[#E5DACB] text-[11.5px] font-semibold text-[#3E2415] transition-colors">
+          <button id="printerHeaderBtn" onclick="window.KlassiekApp?.openPrinterStatusModal()" data-tooltip="Printer Thermal 58mm" data-tooltip-pos="bottom" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F3ECE1]/80 hover:bg-[#F3ECE1] border border-[#E5DACB] text-[11.5px] font-semibold text-[#3E2415] transition-colors">
             <i data-lucide="printer" class="w-3.5 h-3.5 text-[#B87A3D]"></i>
             <span id="printerHeaderLabel" class="hidden xl:inline">58mm</span>
           </button>
 
           <!-- Notification Bell -->
           <div class="relative">
-            <button id="notifToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('notifDropdown')" data-tooltip="Notifikasi Sistem" class="relative w-9 h-9 rounded-xl flex items-center justify-center text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1] transition-colors">
+            <button id="notifToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('notifDropdown')" data-tooltip="Notifikasi Sistem" data-tooltip-pos="bottom" class="relative w-9 h-9 rounded-xl flex items-center justify-center text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1] transition-colors">
               <i data-lucide="bell" class="w-[18px] h-[18px]"></i>
               <span id="notifDot" class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-[#B87A3D] ring-2 ring-white"></span>
             </button>
