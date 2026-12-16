@@ -208,11 +208,13 @@ body {
 /* 58mm Thermal Receipt Preview Container (48mm effective / 32 chars monospace) */
 .receipt-58mm {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.38;
+  box-sizing: content-box;
   width: 32ch;
   max-width: 100%;
   white-space: pre;
+  overflow-x: auto;
   color: #111111;
   background: #FFFFFF;
 }
@@ -234,10 +236,18 @@ body {
     position: fixed;
     left: 0;
     top: 0;
-    width: 58mm;
+    width: 48mm;
     margin: 0;
-    padding: 2mm 3mm;
+    padding: 2mm 1mm;
     display: block !important;
+  }
+  body.printing-58mm #thermalPrintRoot .receipt-58mm {
+    font-size: 9px;
+    line-height: 1.35;
+    width: 100%;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: visible;
   }
 
   body.printing-report #appSidebar,
