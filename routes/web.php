@@ -1,0 +1,71 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+$renderShell = fn (Request $request, ?string $initialView = null) => view('app', [
+    'initialView' => $initialView,
+]);
+
+Route::get('/', fn (Request $r) => $renderShell($r, null))->name('home');
+Route::get('/login', fn (Request $r) => $renderShell($r, 'login'))->name('login');
+
+Route::get('/pos', fn (Request $r) => $renderShell($r, 'pos'));
+Route::get('/riwayat', fn (Request $r) => $renderShell($r, 'history'));
+Route::get('/shift', fn (Request $r) => $renderShell($r, 'shift'));
+Route::get('/gudang', fn (Request $r) => $renderShell($r, 'warehouse'));
+
+Route::get('/dashboard', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Kasir tidak memiliki akses ke modul Dashboard.');
+    }
+    return $renderShell($r, 'dashboard');
+});
+
+Route::get('/pembelian', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Pembelian.');
+    }
+    return $renderShell($r, 'purchases');
+});
+
+Route::get('/kas-bank', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Kas & Bank.');
+    }
+    return $renderShell($r, 'cashbank');
+});
+
+Route::get('/master/{section?}', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Master.');
+    }
+    return $renderShell($r, 'master');
+});
+
+Route::get('/laporan/{type?}', function (Request $r, ?string $type = null) use ($renderShell) {
+    $user = $r->user();
+    if ($user) {
+        if (! $user->hasRole('superadmin', 'owner', 'spv')) {
+            abort(403, '403 Forbidden: Kasir tidak memiliki akses ke modul Laporan.');
+        }
+        if (in_array($type, ['laba-rugi', 'buku-besar', 'hpp-margin'], true) && ! $user->canSeeHpp()) {
+            abort(403, '403 Forbidden: Laporan keuangan sensitif hanya untuk Superadmin & Owner.');
+        }
+    }
+    return $renderShell($r, 'reports');
+});
+
+Route::get('/pengaturan', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner')) {
+        abort(403, '403 Forbidden: Pengaturan sistem hanya untuk Superadmin & Owner.');
+    }
+    return $renderShell($r, 'settings');
+});
+
+Route::get('/activity-log', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner')) {
+        abort(403, '403 Forbidden: Log Aktivitas hanya untuk Superadmin & Owner.');
+    }
+    return $renderShell($r, 'activity-log');
+});

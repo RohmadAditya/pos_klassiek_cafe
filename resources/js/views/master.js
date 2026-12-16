@@ -1,0 +1,781 @@
+import { apiFetch } from '../api.js';
+import { precacheProductImages } from '../pwa/sync.js';
+import { canSeeHpp, hasRole, refreshIcons, store } from '../state.js';
+import { closeModal, openModal, showToast } from '../ui/shell.js';
+import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg } from '../utils/format.js';
+import { compressProductImage } from '../utils/image-compressor.js';
+
+const MASTER_TABS = [
+  { id: 'products', label: 'Makanan & Minuman' },
+  { id: 'categories', label: 'Kategori' },
+  { id: 'addons', label: 'Varian & Add-On' },
+  { id: 'raw_materials', label: 'Bahan Baku' },
+  { id: 'promos', label: 'Promo' },
+  { id: 'suppliers', label: 'Supplier' },
+  { id: 'payment_methods', label: 'Metode Bayar' },
+];
+
+export async function renderMasterView(container) {
+  const tab = store.masterTab || 'products';
+  const showHpp = canSeeHpp();
+  const isOwnerOrSuper = hasRole('superadmin', 'owner');
+
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Data Master Operasional</h1>
+        <p class="text-xs text-[#6E5849]">Kelola katalog menu, foto terkompresi (≤ 100 KB), bahan baku, promo, supplier, metode bayar, dan varian add-on.</p>
+      </div>
+      <button id="masterAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Tambah Data
+      </button>
+    </section>
+
+    <div class="flex flex-wrap gap-2">
+      ${MASTER_TABS.map(
+        (t) => `
+        <button data-m-tab="${t.id}" class="master-tab-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+          tab === t.id ? 'bg-[#3E2415] text-white' : 'bg-white border border-[#E5DACB] text-[#6E5849] hover:text-[#3E2415]'
+        }">${t.label}</button>`
+      ).join('')}
+    </div>
+
+    <section id="masterTableBody" class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="p-10 text-center text-xs text-[#6E5849]">Memuat data master...</div>
+    </section>
+  `;
+
+  container.querySelectorAll('.master-tab-btn').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      store.masterTab = btn.dataset.mTab;
+      window.KlassiekApp.navigateTo(`master:${store.masterTab}`);
+    })
+  );
+
+  const body = document.getElementById('masterTableBody');
+  const addBtn = document.getElementById('masterAddBtn');
+
+  try {
+    if (tab === 'products') {
+      const [pResp, cResp] = await Promise.all([apiFetch('/api/master/products'), apiFetch('/api/master/categories')]);
+      const products = pResp.products || [];
+      const categories = cResp.categories || [];
+      store.products = products;
+      store.categories = categories;
+      await precacheProductImages(products);
+
+      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
+
+      body.innerHTML = `
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[760px]">
+            <thead>
+              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+                <th class="py-3 pl-5 pr-3">Produk</th>
+                <th class="py-3 px-3">SKU</th>
+                <th class="py-3 px-3">Kategori</th>
+                ${showHpp ? '<th class="py-3 px-3 text-right">Harga HPP</th>' : ''}
+                <th class="py-3 px-3 text-right">Harga Jual</th>
+                ${showHpp ? '<th class="py-3 px-3 text-right">Margin Kotor</th>' : ''}
+                <th class="py-3 px-3">Status</th>
+                <th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${products
+                .map((p) => {
+                  const thumb = p.image_url ? (store.imageDataUrlMap[p.image_url] || p.image_url) : productFallbackSvg(p.name);
+                  return `
+                  <tr class="hover:bg-[#FAF6F0]/80">
+                    <td class="py-3 pl-5 pr-3">
+                      <div class="flex items-center gap-3">
+                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name)}" class="w-10 h-10 rounded-xl object-cover border border-[#E5DACB]" />
+                        <div>
+                          <p class="font-bold text-[#3E2415]">${escapeHtml(p.name)}</p>
+                          <p class="text-[10.5px] text-[#6E5849]">${p.image_size_kb ? `Foto ${p.image_size_kb} KB` : 'SVG Default'} · ${p.has_variants ? 'Varian Aktif' : 'Tanpa Varian'}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="py-3 px-3 font-finance text-[#6E5849]">${escapeHtml(p.sku)}</td>
+                    <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
+                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]">${formatRupiah(p.hpp_price)}</td>` : ''}
+                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(p.price)}</td>
+                    ${
+                      showHpp
+                        ? `<td class="py-3 px-3 text-right font-finance font-bold text-[#15803D]">${formatRupiah(p.gross_margin)} <span class="text-[10.5px]">(${p.gross_margin_pct}%)</span></td>`
+                        : ''
+                    }
+                    <td class="py-3 px-3">
+                      <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_available ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">
+                        ${p.is_available ? 'Tersedia' : 'Habis'}
+                      </span>
+                    </td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                      <button data-edit-prod="${p.id}" class="m-edit-prod p-1.5 rounded-lg text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                      ${
+                        isOwnerOrSuper
+                          ? `<button data-del-prod="${p.id}" class="m-del-prod p-1.5 rounded-lg text-[#6E5849] hover:text-[#B91C1C] hover:bg-[#FEE2E2]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                          : ''
+                      }
+                    </td>
+                  </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      addBtn?.addEventListener('click', () => openProductModal(null, categories, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit-prod').forEach((b) =>
+        b.addEventListener('click', () => {
+          const item = products.find((x) => String(x.id) === String(b.dataset.editProd));
+          if (item) openProductModal(item, categories, () => renderMasterView(container));
+        })
+      );
+      body.querySelectorAll('.m-del-prod').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/products/${b.dataset.delProd}`, { method: 'DELETE' });
+            showToast('Produk dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'categories') {
+      const resp = await apiFetch('/api/master/categories');
+      const items = resp.categories || [];
+      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Nama Kategori</th><th class="py-3 px-3">Warna Label</th><th class="py-3 px-3">Urutan</th><th class="py-3 px-3">Produk Aktif</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (c) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(c.name)}</td>
+                  <td class="py-3 px-3"><span class="inline-flex items-center gap-1.5 font-finance"><span class="w-4 h-4 rounded-md border border-[#E5DACB]" style="background:${escapeHtml(c.badge_color)}"></span>${escapeHtml(c.badge_color)}</span></td>
+                  <td class="py-3 px-3 font-finance">${c.sort_order}</td>
+                  <td class="py-3 px-3 font-finance">${c.products_count ?? 0}</td>
+                  <td class="py-3 pl-3 pr-5 text-right">${
+                    isOwnerOrSuper
+                      ? `<button data-edit="${c.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                         <button data-del="${c.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                      : '-'
+                  }</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openCategoryModal(null, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openCategoryModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/categories/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Kategori dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'addons') {
+      const resp = await apiFetch('/api/master/addons');
+      const items = resp.addons || [];
+      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Nama Varian / Add-On</th>
+            ${showHpp ? '<th class="py-3 px-3 text-right">HPP Tambahan</th>' : ''}
+            <th class="py-3 px-3 text-right">Harga Jual Tambahan</th>
+            <th class="py-3 px-3">Status</th>
+            <th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (a) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(a.name)}</td>
+                  ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]">${formatRupiah(a.hpp_price)}</td>` : ''}
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(a.sell_price)}</td>
+                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${a.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${a.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                  <td class="py-3 pl-3 pr-5 text-right">${
+                    isOwnerOrSuper
+                      ? `<button data-edit="${a.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                         <button data-del="${a.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                      : '-'
+                  }</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openAddonModal(null, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openAddonModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/addons/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Add-On dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'raw_materials') {
+      const resp = await apiFetch('/api/master/raw-materials');
+      const items = resp.raw_materials || [];
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Bahan</th><th class="py-3 px-3">Satuan</th><th class="py-3 px-3 text-right">Stok</th><th class="py-3 px-3 text-right">Min Stok</th><th class="py-3 px-3 text-right">Harga Beli Terakhir</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (r) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-finance font-bold">${escapeHtml(r.code)}</td>
+                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(r.name)}</td>
+                  <td class="py-3 px-3">${escapeHtml(r.unit)}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold">${r.current_stock}</td>
+                  <td class="py-3 px-3 text-right font-finance">${r.min_stock}</td>
+                  <td class="py-3 px-3 text-right font-finance">${formatRupiah(r.last_buy_price)}</td>
+                  <td class="py-3 pl-3 pr-5 text-right">
+                    <button data-edit="${r.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    <button data-del="${r.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openRawMaterialModal(null, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openRawMaterialModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/raw-materials/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Bahan baku dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'promos') {
+      const resp = await apiFetch('/api/master/promos');
+      const items = resp.promos || [];
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Promo</th><th class="py-3 px-3">Potongan</th><th class="py-3 px-3 text-right">Min Belanja</th><th class="py-3 px-3">Periode</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (p) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#B87A3D]">${escapeHtml(p.code)}</td>
+                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(p.name)}</td>
+                  <td class="py-3 px-3 font-finance font-bold">${p.discount_type === 'percentage' ? p.discount_value + '%' : formatRupiah(p.discount_value)}</td>
+                  <td class="py-3 px-3 text-right font-finance">${formatRupiah(p.min_purchase)}</td>
+                  <td class="py-3 px-3 text-[11px] text-[#6E5849]">${p.valid_from ? formatDateOnly(p.valid_from) : '-'} s/d ${p.valid_until ? formatDateOnly(p.valid_until) : '-'}</td>
+                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${p.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                  <td class="py-3 pl-3 pr-5 text-right">
+                    <button data-edit="${p.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    <button data-del="${p.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openPromoModal(null, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openPromoModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/promos/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Promo dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'suppliers') {
+      const resp = await apiFetch('/api/master/suppliers');
+      const items = resp.suppliers || [];
+      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Nama Supplier</th><th class="py-3 px-3">Telepon</th><th class="py-3 px-3">Kategori Pasokan</th><th class="py-3 px-3">Alamat</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (s) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(s.name)}</td>
+                  <td class="py-3 px-3 font-finance">${escapeHtml(s.phone || '-')}</td>
+                  <td class="py-3 px-3">${escapeHtml(s.supply_category || '-')}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.address || '-')}</td>
+                  <td class="py-3 pl-3 pr-5 text-right">${
+                    isOwnerOrSuper
+                      ? `<button data-edit="${s.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                         <button data-del="${s.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                      : '-'
+                  }</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openSupplierModal(null, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openSupplierModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/suppliers/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Supplier dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    } else if (tab === 'payment_methods') {
+      const resp = await apiFetch('/api/master/payment-methods');
+      const items = resp.payment_methods || [];
+      const accounts = resp.cash_bank_accounts || [];
+      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
+      body.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+            <th class="py-3 pl-5 pr-3">Nama Metode Bayar</th><th class="py-3 px-3">Tipe Arus Kas</th><th class="py-3 px-3">Akun Kas / Bank Tujuan</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+          </tr></thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${items
+              .map(
+                (pm) => `<tr class="hover:bg-[#FAF6F0]">
+                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(pm.name)}</td>
+                  <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Rekening/EDC'}</td>
+                  <td class="py-3 px-3 font-semibold text-[#B87A3D]">${escapeHtml(pm.cash_bank_account?.name || '-')}</td>
+                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${pm.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${pm.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                  <td class="py-3 pl-3 pr-5 text-right">${
+                    isOwnerOrSuper
+                      ? `<button data-edit="${pm.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                         <button data-del="${pm.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                      : '-'
+                  }</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      addBtn?.addEventListener('click', () => openPaymentMethodModal(null, accounts, () => renderMasterView(container)));
+      body.querySelectorAll('.m-edit').forEach((b) =>
+        b.addEventListener('click', () => openPaymentMethodModal(items.find((x) => String(x.id) === b.dataset.edit), accounts, () => renderMasterView(container)))
+      );
+      body.querySelectorAll('.m-del').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/master/payment-methods/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Metode bayar dihapus.', 'success');
+            renderMasterView(container);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        })
+      );
+    }
+  } catch (err) {
+    body.innerHTML = `<div class="p-8 text-center text-xs text-[#B91C1C]">${escapeHtml(err.message)}</div>`;
+  }
+
+  refreshIcons();
+}
+
+function openProductModal(product, categories, onDone) {
+  const showHpp = canSeeHpp();
+  let compressedFile = null;
+
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex items-center justify-between">
+      <h3 class="font-bold text-base text-[#3E2415]">${product ? 'Edit Produk Menu' : 'Tambah Produk Baru'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#6E5849]"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="masterProductForm" class="p-6 space-y-3.5 text-xs overflow-y-auto">
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Nama Menu *</label>
+          <input name="name" required value="${escapeHtml(product?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none" />
+        </div>
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Kode SKU *</label>
+          <input name="sku" required value="${escapeHtml(product?.sku || 'KLS-' + Math.floor(100 + Math.random() * 899))}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance outline-none" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Kategori *</label>
+          <select name="category_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
+            ${categories.map((c) => `<option value="${c.id}" ${String(product?.category_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Harga Jual (Rp) *</label>
+          <input id="mpPriceInput" name="price" type="number" min="0" required value="${product?.price ?? ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
+        </div>
+      </div>
+
+      ${
+        showHpp
+          ? `<div class="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB]">
+               <div>
+                 <label class="block font-bold text-[#3E2415] mb-1">Harga HPP (Modal) *</label>
+                 <input id="mpHppInput" name="hpp_price" type="number" min="0" required value="${product?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+               </div>
+               <div class="flex flex-col justify-center">
+                 <span class="text-[11px] text-[#6E5849]">Estimasi Margin Kotor:</span>
+                 <span id="mpMarginPreview" class="font-finance font-bold text-sm text-[#15803D] mt-0.5">-</span>
+               </div>
+             </div>`
+          : ''
+      }
+
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Foto Produk (Otomatis Kompres ≤ 100 KB)</label>
+        <div class="flex items-center gap-3 p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
+          <img id="mpImagePreview" src="${escapeHtml(product?.image_url || productFallbackSvg(product?.name || 'KL'))}" class="w-14 h-14 rounded-xl object-cover border border-[#E5DACB]" />
+          <div class="flex-1">
+            <input id="mpImageInput" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-[11px]" />
+            <p id="mpImageMeta" class="text-[10.5px] text-[#6E5849] mt-1">
+              ${product?.image_size_kb ? `Tersimpan: ${product.image_size_kb} KB` : 'Format JPG/PNG/WEBP, otomatis resize maks 800×800 & kompres ≤ 100 KB via Canvas.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-6 pt-1">
+        <label class="inline-flex items-center gap-2 font-semibold text-[#3E2415]">
+          <input name="has_variants" type="checkbox" ${product ? (product.has_variants ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktifkan Kustomisasi Varian
+        </label>
+        <label class="inline-flex items-center gap-2 font-semibold text-[#3E2415]">
+          <input name="is_available" type="checkbox" ${product ? (product.is_available ? 'checked' : '') : 'checked'} class="accent-[#15803D]" /> Tersedia (Stok Ada)
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button id="mpSaveBtn" type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Simpan Produk</button>
+      </div>
+    </form>
+  `);
+
+  const updateMargin = () => {
+    const hppEl = document.getElementById('mpHppInput');
+    const prEl = document.getElementById('mpPriceInput');
+    const mEl = document.getElementById('mpMarginPreview');
+    if (hppEl && prEl && mEl) {
+      const p = Number(prEl.value) || 0;
+      const h = Number(hppEl.value) || 0;
+      const mg = p - h;
+      const pct = p > 0 ? ((mg / p) * 100).toFixed(1) : '0.0';
+      mEl.textContent = `${formatRupiah(mg)} (${pct}%)`;
+    }
+  };
+  updateMargin();
+  document.getElementById('mpPriceInput')?.addEventListener('input', updateMargin);
+  document.getElementById('mpHppInput')?.addEventListener('input', updateMargin);
+
+  document.getElementById('mpImageInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const meta = document.getElementById('mpImageMeta');
+    if (meta) meta.textContent = 'Mengompresi gambar di browser...';
+    try {
+      const res = await compressProductImage(file);
+      compressedFile = res.file;
+      document.getElementById('mpImagePreview').src = res.dataUrl;
+      if (meta) {
+        meta.textContent = `Terkompresi: ${res.sizeKb} KB (${res.width}×${res.height}px, ${res.file.type})`;
+        meta.className = 'text-[10.5px] font-bold text-[#15803D] mt-1';
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('masterProductForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const fd = new FormData();
+    fd.append('name', f.name.value.trim());
+    fd.append('sku', f.sku.value.trim());
+    fd.append('category_id', f.category_id.value);
+    fd.append('price', f.price.value);
+    if (showHpp && f.hpp_price) fd.append('hpp_price', f.hpp_price.value);
+    fd.append('has_variants', f.has_variants.checked ? '1' : '0');
+    fd.append('is_available', f.is_available.checked ? '1' : '0');
+    if (compressedFile) fd.append('image', compressedFile);
+
+    try {
+      const url = product ? `/api/master/products/${product.id}` : '/api/master/products';
+      const resp = await apiFetch(url, { method: 'POST', body: fd });
+      closeModal();
+      showToast(resp.message, 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openCategoryModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Kategori' : 'Tambah Kategori'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mCatForm" class="p-6 space-y-3 text-xs">
+      <div><label class="block font-bold mb-1">Nama Kategori *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Warna Label</label><input name="badge_color" type="color" value="${escapeHtml(item?.badge_color || '#B87A3D')}" class="w-full h-9 rounded-xl border border-[#E5DACB]" /></div>
+        <div><label class="block font-bold mb-1">Urutan Tampil</label><input name="sort_order" type="number" value="${item?.sort_order ?? 1}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mCatForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(item ? `/api/master/categories/${item.id}` : '/api/master/categories', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify({ name: e.target.name.value.trim(), badge_color: e.target.badge_color.value, sort_order: Number(e.target.sort_order.value) || 0 }),
+      });
+      closeModal();
+      showToast('Kategori disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openAddonModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Varian & Add-On' : 'Tambah Varian & Add-On'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mAddonForm" class="p-6 space-y-3 text-xs">
+      <div><label class="block font-bold mb-1">Nama Add-On *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="number" min="0" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Jual Tambahan</label><input name="sell_price" type="number" min="0" required value="${item?.sell_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      </div>
+      <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mAddonForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(item ? `/api/master/addons/${item.id}` : '/api/master/addons', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          name: e.target.name.value.trim(),
+          hpp_price: Number(e.target.hpp_price.value) || 0,
+          sell_price: Number(e.target.sell_price.value) || 0,
+          is_active: e.target.is_active.checked,
+        }),
+      });
+      closeModal();
+      showToast('Add-On disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openRawMaterialModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Bahan Baku' : 'Tambah Bahan Baku'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mRawForm" class="p-6 space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Kode *</label><input name="code" required value="${escapeHtml(item?.code || 'BHN-' + Math.floor(100 + Math.random() * 899))}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Satuan *</label><input name="unit" required placeholder="gram / ml / pcs / kg" value="${escapeHtml(item?.unit || 'gram')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div class="grid grid-cols-3 gap-2">
+        ${!item ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="number" step="0.001" min="0" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
+        <div><label class="block font-bold mb-1">Batas Min *</label><input name="min_stock" type="number" step="0.001" min="0" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Beli *</label><input name="last_buy_price" type="number" min="0" required value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mRawForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const payload = {
+      code: f.code.value.trim(),
+      name: f.name.value.trim(),
+      unit: f.unit.value.trim(),
+      min_stock: Number(f.min_stock.value) || 0,
+      last_buy_price: Number(f.last_buy_price.value) || 0,
+    };
+    if (!item && f.current_stock) payload.current_stock = Number(f.current_stock.value) || 0;
+    try {
+      await apiFetch(item ? `/api/master/raw-materials/${item.id}` : '/api/master/raw-materials', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      closeModal();
+      showToast('Bahan baku disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openPromoModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Promo' : 'Tambah Promo'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mPromoForm" class="p-6 space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Kode Promo *</label><input name="code" required value="${escapeHtml(item?.code || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] uppercase font-finance" /></div>
+        <div><label class="block font-bold mb-1">Nama Promo *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block font-bold mb-1">Tipe</label><select name="discount_type" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]"><option value="percentage" ${item?.discount_type === 'percentage' ? 'selected' : ''}>Persentase (%)</option><option value="fixed" ${item?.discount_type === 'fixed' ? 'selected' : ''}>Nominal (Rp)</option></select></div>
+        <div><label class="block font-bold mb-1">Nilai *</label><input name="discount_value" type="number" min="0" required value="${item?.discount_value ?? 10}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Min Belanja</label><input name="min_purchase" type="number" min="0" value="${item?.min_purchase ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Berlaku Dari</label><input name="valid_from" type="date" value="${item?.valid_from || ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+        <div><label class="block font-bold mb-1">Berlaku Sampai</label><input name="valid_until" type="date" value="${item?.valid_until || ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mPromoForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await apiFetch(item ? `/api/master/promos/${item.id}` : '/api/master/promos', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          code: f.code.value.trim().toUpperCase(),
+          name: f.name.value.trim(),
+          discount_type: f.discount_type.value,
+          discount_value: Number(f.discount_value.value) || 0,
+          min_purchase: Number(f.min_purchase.value) || 0,
+          valid_from: f.valid_from.value || null,
+          valid_until: f.valid_until.value || null,
+          is_active: f.is_active.checked,
+        }),
+      });
+      closeModal();
+      showToast('Promo disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openSupplierModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Supplier' : 'Tambah Supplier'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mSupForm" class="p-6 space-y-3 text-xs">
+      <div><label class="block font-bold mb-1">Nama Supplier *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Telepon</label><input name="phone" value="${escapeHtml(item?.phone || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+        <div><label class="block font-bold mb-1">Kategori Pasokan</label><input name="supply_category" value="${escapeHtml(item?.supply_category || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <div><label class="block font-bold mb-1">Alamat</label><textarea name="address" rows="2" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${escapeHtml(item?.address || '')}</textarea></div>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mSupForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await apiFetch(item ? `/api/master/suppliers/${item.id}` : '/api/master/suppliers', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          name: f.name.value.trim(),
+          phone: f.phone.value.trim() || null,
+          supply_category: f.supply_category.value.trim() || null,
+          address: f.address.value.trim() || null,
+        }),
+      });
+      closeModal();
+      showToast('Supplier disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openPaymentMethodModal(item, accounts, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Metode Bayar' : 'Tambah Metode Bayar'}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="mPmForm" class="p-6 space-y-3 text-xs">
+      <div><label class="block font-bold mb-1">Nama Metode Bayar *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div><label class="block font-bold mb-1">Tipe Arus Kas</label><select name="cash_flow_type" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]"><option value="cash_drawer" ${item?.cash_flow_type === 'cash_drawer' ? 'selected' : ''}>Tunai — Masuk Laci Kasir</option><option value="non_cash" ${item?.cash_flow_type === 'non_cash' ? 'selected' : ''}>Non-Tunai — Rekening/EDC</option></select></div>
+      <div><label class="block font-bold mb-1">Akun Kas / Bank Tujuan *</label><select name="cash_bank_account_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${accounts.map((a) => `<option value="${a.id}" ${String(item?.cash_bank_account_id) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}</select></div>
+      <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
+    </form>`);
+  document.getElementById('mPmForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await apiFetch(item ? `/api/master/payment-methods/${item.id}` : '/api/master/payment-methods', {
+        method: item ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          name: f.name.value.trim(),
+          cash_flow_type: f.cash_flow_type.value,
+          cash_bank_account_id: Number(f.cash_bank_account_id.value),
+          is_active: f.is_active.checked,
+        }),
+      });
+      closeModal();
+      showToast('Metode bayar disimpan.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}

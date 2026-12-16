@@ -1,0 +1,514 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CashBankAccount;
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\ProductAddon;
+use App\Models\Promo;
+use App\Models\RawMaterial;
+use App\Models\Supplier;
+use App\Models\PaymentMethod;
+use App\Models\User;
+use App\Services\AuditLogService;
+use App\Services\ImageCompressionService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class MasterController extends Controller
+{
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+        private readonly ImageCompressionService $imageCompressor
+    ) {}
+
+    // ================= CATEGORIES =================
+    public function categoriesIndex(): JsonResponse
+    {
+        return response()->json([
+            'categories' => Category::withCount('products')->orderBy('sort_order')->orderBy('name')->get(),
+        ]);
+    }
+
+    public function categoriesStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'badge_color' => ['nullable', 'string', 'max:20'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $cat = Category::create([
+            'name' => $validated['name'],
+            'badge_color' => $validated['badge_color'] ?? '#B87A3D',
+            'sort_order' => $validated['sort_order'] ?? 0,
+        ]);
+
+        return response()->json(['message' => 'Kategori ditambahkan.', 'category' => $cat], 201);
+    }
+
+    public function categoriesUpdate(Request $request, Category $category): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'badge_color' => ['nullable', 'string', 'max:20'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $category->update($validated);
+        return response()->json(['message' => 'Kategori diperbarui.', 'category' => $category]);
+    }
+
+    public function categoriesDestroy(Category $category): JsonResponse
+    {
+        if ($category->products()->exists()) {
+            return response()->json([
+                'message' => 'Kategori tidak dapat dihapus karena masih digunakan oleh produk aktif.',
+            ], 422);
+        }
+        $category->delete();
+        return response()->json(['message' => 'Kategori dihapus.']);
+    }
+
+    // ================= PRODUCTS =================
+    public function productsIndex(Request $request): JsonResponse
+    {
+        $canSeeHpp = $request->user()->canSeeHpp();
+        $products = Product::with('category')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Product $p) => $p->toSafeArray($canSeeHpp))
+            ->values();
+
+        return response()->json([
+            'products' => $products,
+            'can_see_hpp' => $canSeeHpp,
+        ]);
+    }
+
+    public function productsStore(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'sku' => ['required', 'string', 'max:64', 'unique:products,sku'],
+            'name' => ['required', 'string', 'max:150'],
+            'hpp_price' => ['required', 'numeric', 'min:0'],
+            'price' => ['required', 'numeric', 'min:0'],
+            'has_variants' => ['nullable', 'boolean'],
+            'is_available' => ['nullable', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $imagePath = null;
+        $imageSizeKb = 0;
+        if ($request->hasFile('image')) {
+            $stored = $this->imageCompressor->compressAndStore($request->file('image'), 'products');
+            $imagePath = $stored['path'];
+            $imageSizeKb = $stored['size_kb'];
+        }
+
+        $product = Product::create([
+            'category_id' => $validated['category_id'],
+            'sku' => strtoupper(trim($validated['sku'])),
+            'name' => $validated['name'],
+            'image_path' => $imagePath,
+            'image_size_kb' => $imageSizeKb,
+            'hpp_price' => round((float) $validated['hpp_price'], 2),
+            'price' => round((float) $validated['price'], 2),
+            'has_variants' => $request->boolean('has_variants', true),
+            'is_available' => $request->boolean('is_available', true),
+        ])->load('category');
+
+        $this->auditLog->record($user, 'create_product', 'product', $product->id, null, [
+            'sku' => $product->sku,
+            'name' => $product->name,
+            'hpp_price' => $product->hpp_price,
+            'price' => $product->price,
+        ]);
+
+        return response()->json([
+            'message' => "Produk {$product->name} berhasil ditambahkan.",
+            'product' => $product->toSafeArray($user->canSeeHpp()),
+        ], 201);
+    }
+
+    public function productsUpdate(Request $request, Product $product): JsonResponse
+    {
+        $user = $request->user();
+        $canSeeHpp = $user->canSeeHpp();
+
+        $rules = [
+            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
+            'sku' => ['sometimes', 'string', 'max:64', 'unique:products,sku,' . $product->id],
+            'name' => ['sometimes', 'string', 'max:150'],
+            'price' => ['sometimes', 'numeric', 'min:0'],
+            'has_variants' => ['sometimes', 'boolean'],
+            'is_available' => ['sometimes', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ];
+
+        if ($canSeeHpp) {
+            $rules['hpp_price'] = ['sometimes', 'numeric', 'min:0'];
+        }
+
+        $validated = $request->validate($rules);
+
+        $oldValues = [
+            'name' => $product->name,
+            'price' => (float) $product->price,
+            'hpp_price' => (float) $product->hpp_price,
+            'is_available' => $product->is_available,
+        ];
+
+        if ($request->hasFile('image')) {
+            if ($product->image_path && Storage::disk('public')->exists($product->image_path)) {
+                Storage::disk('public')->delete($product->image_path);
+            }
+            $stored = $this->imageCompressor->compressAndStore($request->file('image'), 'products');
+            $product->image_path = $stored['path'];
+            $product->image_size_kb = $stored['size_kb'];
+        }
+
+        if (isset($validated['category_id'])) {
+            $product->category_id = $validated['category_id'];
+        }
+        if (isset($validated['sku'])) {
+            $product->sku = strtoupper(trim($validated['sku']));
+        }
+        if (isset($validated['name'])) {
+            $product->name = $validated['name'];
+        }
+        if (isset($validated['price'])) {
+            $product->price = round((float) $validated['price'], 2);
+        }
+        if ($canSeeHpp && isset($validated['hpp_price'])) {
+            $product->hpp_price = round((float) $validated['hpp_price'], 2);
+        }
+        if ($request->has('has_variants')) {
+            $product->has_variants = $request->boolean('has_variants');
+        }
+        if ($request->has('is_available')) {
+            $product->is_available = $request->boolean('is_available');
+        }
+
+        $product->save();
+        $product->load('category');
+
+        $newValues = [
+            'name' => $product->name,
+            'price' => (float) $product->price,
+            'hpp_price' => (float) $product->hpp_price,
+            'is_available' => $product->is_available,
+        ];
+
+        if ($oldValues['price'] !== $newValues['price'] || $oldValues['hpp_price'] !== $newValues['hpp_price']) {
+            $this->auditLog->record(
+                $user,
+                'update_product_price',
+                'product',
+                $product->id,
+                $canSeeHpp ? $oldValues : ['price' => $oldValues['price']],
+                $canSeeHpp ? $newValues : ['price' => $newValues['price']]
+            );
+        }
+
+        return response()->json([
+            'message' => "Produk {$product->name} diperbarui.",
+            'product' => $product->toSafeArray($canSeeHpp),
+        ]);
+    }
+
+    public function productsDestroy(Product $product): JsonResponse
+    {
+        if ($product->image_path && Storage::disk('public')->exists($product->image_path)) {
+            Storage::disk('public')->delete($product->image_path);
+        }
+        $product->delete();
+        return response()->json(['message' => 'Produk dihapus.']);
+    }
+
+    // ================= PRODUCT ADDONS =================
+    public function addonsIndex(Request $request): JsonResponse
+    {
+        $canSeeHpp = $request->user()->canSeeHpp();
+        return response()->json([
+            'addons' => ProductAddon::orderBy('name')->get()->map(fn (ProductAddon $a) => $a->toSafeArray($canSeeHpp)),
+            'can_see_hpp' => $canSeeHpp,
+        ]);
+    }
+
+    public function addonsStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'hpp_price' => ['required', 'numeric', 'min:0'],
+            'sell_price' => ['required', 'numeric', 'min:0'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $addon = ProductAddon::create([
+            'name' => $validated['name'],
+            'hpp_price' => round((float) $validated['hpp_price'], 2),
+            'sell_price' => round((float) $validated['sell_price'], 2),
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return response()->json(['message' => 'Varian & Add-On ditambahkan.', 'addon' => $addon->toSafeArray(true)], 201);
+    }
+
+    public function addonsUpdate(Request $request, ProductAddon $addon): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'hpp_price' => ['required', 'numeric', 'min:0'],
+            'sell_price' => ['required', 'numeric', 'min:0'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $addon->update([
+            'name' => $validated['name'],
+            'hpp_price' => round((float) $validated['hpp_price'], 2),
+            'sell_price' => round((float) $validated['sell_price'], 2),
+            'is_active' => $request->boolean('is_active', $addon->is_active),
+        ]);
+
+        return response()->json(['message' => 'Varian & Add-On diperbarui.', 'addon' => $addon->toSafeArray(true)]);
+    }
+
+    public function addonsDestroy(ProductAddon $addon): JsonResponse
+    {
+        $addon->delete();
+        return response()->json(['message' => 'Varian & Add-On dihapus.']);
+    }
+
+    // ================= RAW MATERIALS =================
+    public function rawMaterialsIndex(): JsonResponse
+    {
+        return response()->json([
+            'raw_materials' => RawMaterial::orderBy('name')->get()->map(fn (RawMaterial $r) => [
+                'id' => $r->id,
+                'code' => $r->code,
+                'name' => $r->name,
+                'unit' => $r->unit,
+                'current_stock' => (float) $r->current_stock,
+                'min_stock' => (float) $r->min_stock,
+                'last_buy_price' => (float) $r->last_buy_price,
+                'status' => $r->stockStatus(),
+            ]),
+        ]);
+    }
+
+    public function rawMaterialsStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:64', 'unique:raw_materials,code'],
+            'name' => ['required', 'string', 'max:150'],
+            'unit' => ['required', 'string', 'max:32'],
+            'current_stock' => ['nullable', 'numeric', 'min:0'],
+            'min_stock' => ['required', 'numeric', 'min:0'],
+            'last_buy_price' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $material = RawMaterial::create([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => $validated['name'],
+            'unit' => $validated['unit'],
+            'current_stock' => round((float) ($validated['current_stock'] ?? 0), 3),
+            'min_stock' => round((float) $validated['min_stock'], 3),
+            'last_buy_price' => round((float) $validated['last_buy_price'], 2),
+        ]);
+
+        return response()->json(['message' => 'Bahan baku ditambahkan.', 'raw_material' => $material], 201);
+    }
+
+    public function rawMaterialsUpdate(Request $request, RawMaterial $rawMaterial): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:64', 'unique:raw_materials,code,' . $rawMaterial->id],
+            'name' => ['required', 'string', 'max:150'],
+            'unit' => ['required', 'string', 'max:32'],
+            'min_stock' => ['required', 'numeric', 'min:0'],
+            'last_buy_price' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $rawMaterial->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => $validated['name'],
+            'unit' => $validated['unit'],
+            'min_stock' => round((float) $validated['min_stock'], 3),
+            'last_buy_price' => round((float) $validated['last_buy_price'], 2),
+        ]);
+
+        return response()->json(['message' => 'Bahan baku diperbarui.', 'raw_material' => $rawMaterial]);
+    }
+
+    public function rawMaterialsDestroy(RawMaterial $rawMaterial): JsonResponse
+    {
+        if ($rawMaterial->movements()->exists()) {
+            return response()->json(['message' => 'Bahan baku sudah memiliki riwayat mutasi gudang.'], 422);
+        }
+        $rawMaterial->delete();
+        return response()->json(['message' => 'Bahan baku dihapus.']);
+    }
+
+    // ================= PROMOS =================
+    public function promosIndex(): JsonResponse
+    {
+        return response()->json(['promos' => Promo::orderBy('name')->get()]);
+    }
+
+    public function promosStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:64', 'unique:promos,code'],
+            'name' => ['required', 'string', 'max:150'],
+            'discount_type' => ['required', 'in:percentage,fixed'],
+            'discount_value' => ['required', 'numeric', 'min:0'],
+            'min_purchase' => ['nullable', 'numeric', 'min:0'],
+            'valid_from' => ['nullable', 'date'],
+            'valid_until' => ['nullable', 'date'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $promo = Promo::create([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => $validated['name'],
+            'discount_type' => $validated['discount_type'],
+            'discount_value' => round((float) $validated['discount_value'], 2),
+            'min_purchase' => round((float) ($validated['min_purchase'] ?? 0), 2),
+            'valid_from' => $validated['valid_from'] ?? null,
+            'valid_until' => $validated['valid_until'] ?? null,
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return response()->json(['message' => 'Promo ditambahkan.', 'promo' => $promo], 201);
+    }
+
+    public function promosUpdate(Request $request, Promo $promo): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:64', 'unique:promos,code,' . $promo->id],
+            'name' => ['required', 'string', 'max:150'],
+            'discount_type' => ['required', 'in:percentage,fixed'],
+            'discount_value' => ['required', 'numeric', 'min:0'],
+            'min_purchase' => ['nullable', 'numeric', 'min:0'],
+            'valid_from' => ['nullable', 'date'],
+            'valid_until' => ['nullable', 'date'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $promo->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => $validated['name'],
+            'discount_type' => $validated['discount_type'],
+            'discount_value' => round((float) $validated['discount_value'], 2),
+            'min_purchase' => round((float) ($validated['min_purchase'] ?? 0), 2),
+            'valid_from' => $validated['valid_from'] ?? null,
+            'valid_until' => $validated['valid_until'] ?? null,
+            'is_active' => $request->boolean('is_active', $promo->is_active),
+        ]);
+
+        return response()->json(['message' => 'Promo diperbarui.', 'promo' => $promo]);
+    }
+
+    public function promosDestroy(Promo $promo): JsonResponse
+    {
+        $promo->delete();
+        return response()->json(['message' => 'Promo dihapus.']);
+    }
+
+    // ================= SUPPLIERS =================
+    public function suppliersIndex(): JsonResponse
+    {
+        return response()->json(['suppliers' => Supplier::orderBy('name')->get()]);
+    }
+
+    public function suppliersStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'supply_category' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $supplier = Supplier::create($validated);
+        return response()->json(['message' => 'Supplier ditambahkan.', 'supplier' => $supplier], 201);
+    }
+
+    public function suppliersUpdate(Request $request, Supplier $supplier): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'supply_category' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $supplier->update($validated);
+        return response()->json(['message' => 'Supplier diperbarui.', 'supplier' => $supplier]);
+    }
+
+    public function suppliersDestroy(Supplier $supplier): JsonResponse
+    {
+        $supplier->delete();
+        return response()->json(['message' => 'Supplier dihapus.']);
+    }
+
+    // ================= PAYMENT METHODS =================
+    public function paymentMethodsIndex(): JsonResponse
+    {
+        return response()->json([
+            'payment_methods' => PaymentMethod::with('cashBankAccount')->orderBy('id')->get(),
+            'cash_bank_accounts' => CashBankAccount::where('is_active', true)->orderBy('id')->get(),
+        ]);
+    }
+
+    public function paymentMethodsStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'cash_bank_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+            'name' => ['required', 'string', 'max:100'],
+            'cash_flow_type' => ['required', 'in:cash_drawer,non_cash'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $pm = PaymentMethod::create([
+            'cash_bank_account_id' => $validated['cash_bank_account_id'],
+            'name' => $validated['name'],
+            'cash_flow_type' => $validated['cash_flow_type'],
+            'is_active' => $request->boolean('is_active', true),
+        ])->load('cashBankAccount');
+
+        return response()->json(['message' => 'Metode bayar ditambahkan.', 'payment_method' => $pm], 201);
+    }
+
+    public function paymentMethodsUpdate(Request $request, PaymentMethod $paymentMethod): JsonResponse
+    {
+        $validated = $request->validate([
+            'cash_bank_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+            'name' => ['required', 'string', 'max:100'],
+            'cash_flow_type' => ['required', 'in:cash_drawer,non_cash'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $paymentMethod->update([
+            'cash_bank_account_id' => $validated['cash_bank_account_id'],
+            'name' => $validated['name'],
+            'cash_flow_type' => $validated['cash_flow_type'],
+            'is_active' => $request->boolean('is_active', $paymentMethod->is_active),
+        ]);
+
+        return response()->json(['message' => 'Metode bayar diperbarui.', 'payment_method' => $paymentMethod->fresh('cashBankAccount')]);
+    }
+
+    public function paymentMethodsDestroy(PaymentMethod $paymentMethod): JsonResponse
+    {
+        $paymentMethod->delete();
+        return response()->json(['message' => 'Metode bayar dihapus.']);
+    }
+}

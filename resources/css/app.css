@@ -1,0 +1,245 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+/* =============================================================
+   KLASSIEK POS — Design Tokens (PRD Colors + Zero-CDN Fonts)
+   Layout & Component Direction: commerce-intelligence
+   ============================================================= */
+
+:root {
+  --bg-canvas: #FAF6F0;
+  --surface-white: #FFFFFF;
+  --surface-latte: #F3ECE1;
+  --border-latte: #E5DACB;
+  --espresso: #3E2415;
+  --espresso-dark: #2A170D;
+  --brass: #B87A3D;
+  --brass-hover: #9E652E;
+  --mocha: #6E5849;
+  --status-success-text: #15803D;
+  --status-success-bg: #DCFCE7;
+  --status-warning-text: #B45309;
+  --status-warning-bg: #FEF3C7;
+  --status-danger-text: #B91C1C;
+  --status-danger-bg: #FEE2E2;
+}
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+
+  --color-cream: #FAF6F0;
+  --color-latte: #F3ECE1;
+  --color-latte-border: #E5DACB;
+  --color-espresso: #3E2415;
+  --color-espresso-dark: #2A170D;
+  --color-brass: #B87A3D;
+  --color-brass-hover: #9E652E;
+  --color-mocha: #6E5849;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--espresso);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-brand {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.font-finance {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft SaaS card shadows adapted to Warm Espresso/Latte tones */
+.shadow-card {
+  box-shadow: 0 1px 2px rgba(42, 23, 13, 0.04), 0 4px 14px rgba(62, 36, 21, 0.035);
+}
+
+.shadow-float {
+  box-shadow: 0 14px 36px -6px rgba(42, 23, 13, 0.22), 0 4px 12px rgba(42, 23, 13, 0.08);
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D7C7B2;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B87A3D;
+}
+
+/* Sidebar navigation indicator matching commerce-intelligence layout */
+.nav-item {
+  position: relative;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(184, 122, 61, 0.28) 0%, rgba(184, 122, 61, 0.08) 100%);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3.5px;
+  height: 22px;
+  background-color: #B87A3D;
+  border-radius: 0 4px 4px 0;
+}
+.nav-item:not(.active):hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+
+/* Collapsed sidebar mode on desktop */
+#appSidebar.is-collapsed {
+  width: 82px;
+}
+#appSidebar.is-collapsed .sidebar-label,
+#appSidebar.is-collapsed .sidebar-group-title,
+#appSidebar.is-collapsed .sidebar-promo-full {
+  display: none;
+}
+#appSidebar.is-collapsed .nav-item {
+  justify-content: center;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+#appSidebar.is-collapsed .nav-item.active::before {
+  left: -8px;
+}
+
+/* Subtle lift on KPI cards */
+.kpi-card {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(184, 122, 61, 0.12), 0 1px 3px rgba(42, 23, 13, 0.06);
+  border-color: #B87A3D;
+}
+
+/* Crisp SaaS animations */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes modalPop {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes drawerSlideIn {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translateX(24px) scale(0.96); }
+  to   { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.animate-fade-up { animation: fadeSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.stagger-1 { animation-delay: 0.01s; }
+.stagger-2 { animation-delay: 0.03s; }
+.stagger-3 { animation-delay: 0.05s; }
+.stagger-4 { animation-delay: 0.07s; }
+.animate-modal { animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-drawer { animation: drawerSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-toast { animation: toastIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Tooltip */
+[data-tooltip] {
+  position: relative;
+}
+[data-tooltip]:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #2A170D;
+  color: #FAF6F0;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 60;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(42, 23, 13, 0.24);
+}
+
+/* 58mm Thermal Receipt Preview Container (48mm effective / 32 chars monospace) */
+.receipt-58mm {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.38;
+  width: 32ch;
+  max-width: 100%;
+  white-space: pre;
+  color: #111111;
+  background: #FFFFFF;
+}
+
+/* @media print: 58mm Thermal Print Fallback & A4 Report Print */
+@media print {
+  @page {
+    size: 58mm auto;
+    margin: 0;
+  }
+  body.printing-58mm * {
+    visibility: hidden;
+  }
+  body.printing-58mm #thermalPrintRoot,
+  body.printing-58mm #thermalPrintRoot * {
+    visibility: visible;
+  }
+  body.printing-58mm #thermalPrintRoot {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 58mm;
+    margin: 0;
+    padding: 2mm 3mm;
+    display: block !important;
+  }
+
+  body.printing-report #appSidebar,
+  body.printing-report #appTopbar,
+  body.printing-report .no-print {
+    display: none !important;
+  }
+  body.printing-report #appShellRoot,
+  body.printing-report #mainContent {
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+  }
+}

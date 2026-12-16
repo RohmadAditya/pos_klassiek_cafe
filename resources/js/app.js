@@ -1,0 +1,290 @@
+import { apiFetch, getAuthToken, setAuthToken } from './api.js';
+import { buildCustomerReceiptLines } from './pos/printer58mm.js';
+import {
+  applyBootstrapPayload,
+  configureSyncHooks,
+  hydrateFromIndexedDb,
+  processOutboxSync,
+  startSyncMonitor,
+} from './pwa/sync.js';
+import { destroyAllCharts, hasRole, refreshIcons, store } from './state.js';
+import {
+  closeAllDropdowns,
+  closeDrawer,
+  closeModal,
+  executePrint58mm,
+  handleGlobalSearch,
+  openPrinterStatusModal,
+  openReceiptPreviewModal,
+  pairBluetoothPrinter,
+  renderSidebar,
+  showToast,
+  toggleDesktopCollapse,
+  toggleDropdown,
+  toggleMobileSidebar,
+  updateTopbarStatus,
+} from './ui/shell.js';
+import { renderCashBankView } from './views/cashbank.js';
+import { renderDashboardView } from './views/dashboard.js';
+import { renderHistoryView } from './views/history.js';
+import { renderLoginView } from './views/login.js';
+import { renderMasterView } from './views/master.js';
+import { renderPosView } from './views/pos.js';
+import { renderPurchasesView } from './views/purchases.js';
+import { renderReportsView } from './views/reports.js';
+import { renderActivityLogView, renderSettingsView } from './views/settings.js';
+import { renderShiftView } from './views/shift.js';
+import { renderWarehouseView } from './views/warehouse.js';
+
+function defaultViewForUser(user) {
+  if (!user) return 'login';
+  if (user.role === 'kasir') return 'pos';
+  return 'dashboard';
+}
+
+function isViewAllowed(view) {
+  if (!store.user) return false;
+  const role = store.user.role;
+  if (role === 'kasir') {
+    return ['pos', 'history', 'shift', 'warehouse'].includes(view);
+  }
+  if (role === 'spv') {
+    return !['settings', 'activity-log'].includes(view);
+  }
+  return true;
+}
+
+function navigateTo(target) {
+  if (!store.user) {
+    showLoginScreen();
+    return;
+  }
+
+  let view = target;
+  if (target === 'default') {
+    view = defaultViewForUser(store.user);
+  } else if (target.startsWith('master:')) {
+    store.masterTab = target.split(':')[1] || 'products';
+    view = 'master';
+  }
+
+  if (!isViewAllowed(view)) {
+    showToast('403 Forbidden: Peran Anda tidak memiliki akses ke modul ini.', 'error');
+    view = defaultViewForUser(store.user);
+  }
+
+  store.activeView = view;
+  toggleMobileSidebar(false);
+  closeAllDropdowns();
+  renderSidebar();
+  updateTopbarStatus();
+  renderCurrentView();
+}
+
+function renderCurrentView() {
+  destroyAllCharts();
+  const main = document.getElementById('mainContent');
+  if (!main) return;
+  main.scrollTop = 0;
+
+  switch (store.activeView) {
+    case 'dashboard':
+      renderDashboardView(main);
+      break;
+    case 'pos':
+      renderPosView(main);
+      break;
+    case 'history':
+      renderHistoryView(main);
+      break;
+    case 'shift':
+      renderShiftView(main);
+      break;
+    case 'purchases':
+      renderPurchasesView(main);
+      break;
+    case 'warehouse':
+      renderWarehouseView(main);
+      break;
+    case 'cashbank':
+      renderCashBankView(main);
+      break;
+    case 'master':
+      renderMasterView(main);
+      break;
+    case 'reports':
+      renderReportsView(main);
+      break;
+    case 'settings':
+      renderSettingsView(main);
+      break;
+    case 'activity-log':
+      renderActivityLogView(main);
+      break;
+    default:
+      renderPosView(main);
+  }
+
+  refreshIcons();
+}
+
+function showLoginScreen() {
+  document.getElementById('appShellRoot')?.classList.add('hidden');
+  renderLoginView(async (user) => {
+    document.getElementById('appShellRoot')?.classList.remove('hidden');
+    const initialAttr = document.body.dataset.initialView;
+    const target = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
+      ? initialAttr
+      : defaultViewForUser(user);
+    navigateTo(target);
+  });
+}
+
+async function logout() {
+  closeAllDropdowns();
+  try {
+    if (store.isOnline) {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    }
+  } catch (_) {}
+  await setAuthToken(null);
+  store.user = null;
+  showLoginScreen();
+}
+
+function toggleSidebarGroup(key) {
+  store.sidebarGroups[key] = store.sidebarGroups[key] === false;
+  renderSidebar();
+  refreshIcons();
+}
+
+async function triggerManualSync() {
+  if (!navigator.onLine) {
+    showToast('Perangkat masih offline. Transaksi aman di antrean lokal.', 'warning');
+    return;
+  }
+  await processOutboxSync({ showNotice: showToast });
+  renderCurrentView();
+}
+
+function testPrint58mm() {
+  const sampleSale = {
+    invoice_no: 'INV-261216-S01-TEST',
+    order_type: 'dine_in',
+    table_no: '04',
+    customer_name: 'Tamu Klassiek',
+    cashier_name: store.user?.name || 'Kasir',
+    shift_code: store.activeShift?.shift_code || 'S01',
+    created_at: new Date().toISOString(),
+    payment_method_name: 'Tunai',
+    subtotal: 28000,
+    discount_amount: 0,
+    tax_amount: 0,
+    grand_total: 28000,
+    paid_amount: 50000,
+    change_amount: 22000,
+    status: 'completed',
+    items: [
+      {
+        product_name: 'Kopi Susu Klassiek',
+        qty: 1,
+        unit_price: 28000,
+        subtotal: 28000,
+        variants: {
+          temperature: 'Iced',
+          sugar: 'Less Sugar',
+          addons: [{ name: 'Oat Milk' }],
+        },
+      },
+    ],
+  };
+  openReceiptPreviewModal({
+    title: 'Uji Cetak Struk 58mm',
+    lines: buildCustomerReceiptLines(sampleSale, store.settings, false),
+  });
+}
+
+window.KlassiekApp = {
+  navigateTo,
+  toggleMobileSidebar,
+  toggleDesktopCollapse,
+  toggleSidebarGroup,
+  toggleDropdown,
+  closeAllDropdowns,
+  closeModal,
+  closeDrawer,
+  openPrinterStatusModal,
+  pairBluetoothPrinter,
+  executePrint58mm,
+  testPrint58mm,
+  triggerManualSync,
+  logout,
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
+  configureSyncHooks({
+    onStateChange: () => updateTopbarStatus(),
+    onAfterSync: () => {
+      updateTopbarStatus();
+      if (store.user) renderCurrentView();
+    },
+  });
+
+  // Global search & shortcuts
+  const gsInput = document.getElementById('globalSearchInput');
+  if (gsInput) {
+    gsInput.addEventListener('input', (e) => handleGlobalSearch(e.target.value));
+    gsInput.addEventListener('focus', (e) => handleGlobalSearch(e.target.value));
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.dropdown-panel') && !e.target.closest('[onclick*="toggleDropdown"]')) {
+      document.querySelectorAll('.dropdown-panel').forEach((el) => el.classList.add('hidden'));
+    }
+    if (!e.target.closest('#globalSearchInput') && !e.target.closest('#globalSearchDropdown')) {
+      document.getElementById('globalSearchDropdown')?.classList.add('hidden');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      gsInput?.focus();
+      gsInput?.select();
+    }
+    if (e.key === 'Escape') {
+      closeModal();
+      closeDrawer();
+      closeAllDropdowns();
+      toggleMobileSidebar(false);
+    }
+  });
+
+  await hydrateFromIndexedDb();
+  startSyncMonitor(showToast);
+
+  const token = await getAuthToken();
+  if (navigator.onLine && token) {
+    try {
+      const boot = await apiFetch('/api/bootstrap');
+      await applyBootstrapPayload(boot);
+    } catch (err) {
+      if (err.status === 401) {
+        await setAuthToken(null);
+        store.user = null;
+      }
+    }
+  }
+
+  if (!store.user) {
+    showLoginScreen();
+    return;
+  }
+
+  document.getElementById('appShellRoot')?.classList.remove('hidden');
+  const initialAttr = document.body.dataset.initialView;
+  const startView = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
+    ? initialAttr
+    : defaultViewForUser(store.user);
+  navigateTo(startView);
+});

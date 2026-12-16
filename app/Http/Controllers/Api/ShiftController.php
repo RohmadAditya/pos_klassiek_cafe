@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CashBankAccount;
+use App\Models\Purchase;
+use App\Models\Sale;
+use App\Models\Setting;
+use App\Models\Shift;
+use App\Models\User;
+use App\Services\PosTransactionService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class ShiftController extends Controller
+{
+    public function index(Request $request, PosTransactionService $pos): JsonResponse
+    {
+        $user = $request->user();
+        $query = Shift::with('user')->latest('opened_at');
+
+        if ($user->role === User::ROLE_KASIR) {
+            $query->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)->orWhere('status', 'open');
+            });
+        }
+
+        $shifts = $query->limit(30)->get()->map(function (Shift $s) use ($pos) {
+            return $this->formatShift($s, $pos);
+        });
+
+        return response()->json([
+            'shifts' => $shifts,
+        ]);
+    }
+
+    public function current(PosTransactionService $pos): JsonResponse
+    {
+        $activeShift = Shift::with('user')->where('status', 'open')->latest('opened_at')->first();
+        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->where('is_active', true)->first();
+        $defaultFloat = (float) Setting::getValue('default_drawer_float', '300000');
+
+        return response()->json([
+            'active_shift' => $activeShift ? $this->formatShift($activeShift, $pos) : null,
+            'drawer_balance' => $drawerAccount ? (float) $drawerAccount->current_balance : 0.0,
+            'default_drawer_float' => $defaultFloat,
+            'drawer_account' => $drawerAccount,
+        ]);
+    }
+
+    public function open(Request $request, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate([
+            'client_uuid' => ['nullable', 'string', 'max:64'],
+            'shift_code' => ['nullable', 'string', 'max:10'],
+            'opening_cash' => ['required', 'numeric', 'min:0'],
+            'opened_at' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $shift = $pos->openShift($request->user(), $validated);
+
+        return response()->json([
+            'message' => "Shift {$shift->shift_code} berhasil dibuka.",
+            'shift' => $this->formatShift($shift, $pos),
+        ], 201);
+    }
+
+    public function close(Request $request, Shift $shift, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate([
+            'actual_cash' => ['required', 'numeric', 'min:0'],
+            'closed_at' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $closed = $pos->closeShift($shift, $request->user(), $validated);
+        $defaultFloat = (float) Setting::getValue('default_drawer_float', '300000');
+        $excessCash = max(0.0, round((float) $closed->actual_cash - $defaultFloat, 2));
+
+        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->first();
+        $destinations = CashBankAccount::whereIn('account_type', ['central_cash', 'bank_account'])
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'message' => "Shift {$closed->shift_code} berhasil ditutup.",
+            'shift' => $this->formatShift($closed, $pos),
+            'default_drawer_float' => $defaultFloat,
+            'excess_cash' => $excessCash,
+            'drawer_account_id' => $drawerAccount?->id,
+            'transfer_destinations' => $destinations,
+        ]);
+    }
+
+    public function sync(Request $request, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate([
+            'client_uuid' => ['required', 'string', 'max:64'],
+            'shift_code' => ['nullable', 'string', 'max:10'],
+            'opening_cash' => ['required', 'numeric', 'min:0'],
+            'opened_at' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'actual_cash' => ['nullable', 'numeric', 'min:0'],
+            'closed_at' => ['nullable', 'date'],
+            'status' => ['nullable', 'in:open,closed'],
+        ]);
+
+        $shift = $pos->openShift($request->user(), $validated);
+        if (($validated['status'] ?? 'open') === 'closed' && isset($validated['actual_cash'])) {
+            $shift = $pos->closeShift($shift, $request->user(), $validated);
+        }
+
+        return response()->json([
+            'shift' => $this->formatShift($shift, $pos),
+        ]);
+    }
+
+    private function formatShift(Shift $shift, PosTransactionService $pos): array
+    {
+        $cashSales = (float) Sale::where('shift_id', $shift->id)
+            ->where('status', 'completed')
+            ->whereHas('paymentMethod', fn ($q) => $q->where('cash_flow_type', 'cash_drawer'))
+            ->sum('grand_total');
+
+        $nonCashSales = (float) Sale::where('shift_id', $shift->id)
+            ->where('status', 'completed')
+            ->whereHas('paymentMethod', fn ($q) => $q->where('cash_flow_type', 'non_cash'))
+            ->sum('grand_total');
+
+        $cashPurchases = (float) Purchase::where('shift_id', $shift->id)
+            ->where('status', 'active')
+            ->where('funding_source', 'cash_drawer')
+            ->sum('total_amount');
+
+        $expectedCash = $shift->status === 'open'
+            ? $pos->computeExpectedCash($shift)
+            : (float) $shift->expected_cash;
+
+        return [
+            'id' => $shift->id,
+            'client_uuid' => $shift->client_uuid,
+            'shift_code' => $shift->shift_code,
+            'user_id' => $shift->user_id,
+            'user_name' => $shift->user?->name,
+            'opened_at' => $shift->opened_at?->toIso8601String(),
+            'closed_at' => $shift->closed_at?->toIso8601String(),
+            'opening_cash' => (float) $shift->opening_cash,
+            'cash_sales_total' => round($cashSales, 2),
+            'non_cash_sales_total' => round($nonCashSales, 2),
+            'cash_drawer_purchases_total' => round($cashPurchases, 2),
+            'expected_cash' => round($expectedCash, 2),
+            'actual_cash' => $shift->actual_cash !== null ? (float) $shift->actual_cash : null,
+            'discrepancy' => (float) $shift->discrepancy,
+            'notes' => $shift->notes,
+            'status' => $shift->status,
+        ];
+    }
+}
