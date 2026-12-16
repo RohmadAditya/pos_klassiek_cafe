@@ -31,6 +31,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/shifts/current', [ShiftController::class, 'current']);
         Route::post('/shifts/open', [ShiftController::class, 'open']);
         Route::post('/shifts/{shift}/close', [ShiftController::class, 'close']);
+        Route::put('/shifts/{shift}', [ShiftController::class, 'update']);
+        Route::delete('/shifts/{shift}', [ShiftController::class, 'destroy']);
         Route::post('/shifts/sync', [ShiftController::class, 'sync']);
 
         Route::get('/sales', [SaleController::class, 'index']);
@@ -42,17 +44,22 @@ Route::middleware('auth:sanctum')->group(function () {
         // Warehouse overview & Stock Out (Kasir allowed for Stock Out)
         Route::get('/warehouse/overview', [WarehouseController::class, 'overview']);
         Route::post('/warehouse/stock-out', [WarehouseController::class, 'stockOut']);
+        Route::put('/warehouse/stock-out/{movement}', [WarehouseController::class, 'updateStockOut']);
+        Route::delete('/warehouse/stock-out/{movement}', [WarehouseController::class, 'destroyStockOut']);
     });
 
     // Logistik: Purchases & Stock Opname (Superadmin, Owner, SPV)
     Route::middleware('role:superadmin,owner,spv')->group(function () {
         Route::get('/purchases', [PurchaseController::class, 'index']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+        Route::put('/purchases/{purchase}', [PurchaseController::class, 'update']);
+        Route::delete('/purchases/{purchase}', [PurchaseController::class, 'destroy']);
         Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void']);
 
         Route::get('/warehouse/opnames', [WarehouseController::class, 'opnames']);
         Route::post('/warehouse/opnames', [WarehouseController::class, 'createOpname']);
         Route::put('/warehouse/opnames/{opname}', [WarehouseController::class, 'updateOpname']);
+        Route::delete('/warehouse/opnames/{opname}', [WarehouseController::class, 'destroyOpname']);
         Route::post('/warehouse/opnames/{opname}/approve', [WarehouseController::class, 'approveOpname']);
     });
 
@@ -60,10 +67,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:superadmin,owner,spv')->group(function () {
         Route::get('/cash-bank', [CashBankController::class, 'index']);
         Route::post('/cash-bank/transfer', [CashBankController::class, 'transfer']);
+        Route::put('/cash-bank/transactions/{transaction}', [CashBankController::class, 'updateTransaction']);
+        Route::delete('/cash-bank/transactions/{transaction}', [CashBankController::class, 'destroyTransaction']);
     });
     Route::middleware('role:superadmin,owner')->group(function () {
         Route::post('/cash-bank/accounts', [CashBankController::class, 'storeAccount']);
         Route::put('/cash-bank/accounts/{account}', [CashBankController::class, 'updateAccount']);
+        Route::delete('/cash-bank/accounts/{account}', [CashBankController::class, 'destroyAccount']);
         Route::post('/cash-bank/non-cashier', [CashBankController::class, 'nonCashierTransaction']);
     });
 
@@ -135,6 +145,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/settings/users', [SettingController::class, 'usersIndex']);
         Route::post('/settings/users', [SettingController::class, 'usersStore']);
         Route::put('/settings/users/{user}', [SettingController::class, 'usersUpdate']);
+        Route::delete('/settings/users/{user}', [SettingController::class, 'usersDestroy']);
         Route::post('/settings/users/{user}/void-pin', [SettingController::class, 'updateVoidPin']);
         Route::get('/activity-logs', [SettingController::class, 'activityLogs']);
     });

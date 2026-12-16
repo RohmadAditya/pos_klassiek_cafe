@@ -1,4 +1,5 @@
 import { store, refreshIcons, hasRole } from '../state.js';
+import { cleanupContainerUI, enhanceContainerUI } from './plugins.js';
 import { escapeHtml, formatRupiah } from '../utils/format.js';
 import {
   buildCustomerReceiptLines,
@@ -45,36 +46,73 @@ export function openModal(html, maxWidth = 'max-w-lg') {
   const root = document.getElementById('modalRoot');
   const dialog = document.getElementById('modalDialog');
   if (!root || !dialog) return;
+  cleanupContainerUI(dialog);
   dialog.className = `relative w-full ${maxWidth} bg-white rounded-2xl border border-[#E5DACB] shadow-float overflow-hidden animate-modal max-h-[90vh] flex flex-col`;
   dialog.innerHTML = html;
   root.classList.remove('hidden');
   root.classList.add('flex');
   refreshIcons();
+  enhanceContainerUI(dialog);
 }
 
 export function closeModal() {
   const root = document.getElementById('modalRoot');
   const dialog = document.getElementById('modalDialog');
   if (!root) return;
+  if (dialog) cleanupContainerUI(dialog);
   root.classList.add('hidden');
   root.classList.remove('flex');
   if (dialog) dialog.innerHTML = '';
+}
+
+export function openConfirmDeleteModal({ title = 'Konfirmasi Hapus', message = 'Data ini akan dihapus secara permanen.', confirmLabel = 'Ya, Hapus', onConfirm }) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#FEE2E2] border-b border-[#B91C1C]/20 flex items-center justify-between">
+      <div class="flex items-center gap-2 text-[#B91C1C]">
+        <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+        <h3 class="font-bold text-base">${escapeHtml(title)}</h3>
+      </div>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#B91C1C] hover:bg-white/50"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-6 space-y-4 text-xs">
+      <p class="text-[#3E2415] leading-relaxed">${escapeHtml(message)}</p>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold text-[#6E5849] hover:bg-[#FAF6F0]">Batal</button>
+        <button id="confirmDeleteModalBtn" type="button" class="px-4 py-2 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-semibold">${escapeHtml(confirmLabel)}</button>
+      </div>
+    </div>
+  `, 'max-w-md');
+
+  document.getElementById('confirmDeleteModalBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('confirmDeleteModalBtn');
+    if (btn) btn.disabled = true;
+    try {
+      await onConfirm();
+      closeModal();
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      showToast(err?.message || 'Gagal menghapus data.', 'error');
+    }
+  });
 }
 
 export function openDrawer(html) {
   const root = document.getElementById('drawerRoot');
   const panel = document.getElementById('drawerPanel');
   if (!root || !panel) return;
+  cleanupContainerUI(panel);
   panel.innerHTML = html;
   root.classList.remove('hidden');
   root.classList.add('flex');
   refreshIcons();
+  enhanceContainerUI(panel);
 }
 
 export function closeDrawer() {
   const root = document.getElementById('drawerRoot');
   const panel = document.getElementById('drawerPanel');
   if (!root) return;
+  if (panel) cleanupContainerUI(panel);
   root.classList.add('hidden');
   root.classList.remove('flex');
   if (panel) panel.innerHTML = '';
@@ -143,31 +181,39 @@ export function getNavGroupsForRole() {
   if (hasRole('superadmin', 'owner', 'spv')) {
     logItems.push({ id: 'purchases', label: 'Pembelian & Petty Cash', icon: 'truck' });
   }
-  logItems.push({
-    id: 'warehouse',
-    label: hasRole('kasir') ? 'Gudang (Stock Out)' : 'Gudang & Opname',
-    icon: 'warehouse',
-  });
+  logItems.push({ id: 'warehouse', label: 'Stok Gudang', icon: 'warehouse' });
+  logItems.push({ id: 'warehouse-stock-out', label: 'Stock Out Bahan', icon: 'arrow-up-right' });
+  if (hasRole('superadmin', 'owner', 'spv')) {
+    logItems.push({ id: 'warehouse-opname', label: 'Stok Opname', icon: 'clipboard-list' });
+    logItems.push({ id: 'warehouse-movements', label: 'Kartu Mutasi Gudang', icon: 'arrow-left-right' });
+  }
   groups.push({ key: 'logistics', title: 'Logistik & Inventori', items: logItems });
 
   if (hasRole('superadmin', 'owner', 'spv')) {
+    const finItems = [
+      { id: 'cashbank', label: 'Rekening Kas & Bank', icon: 'wallet' },
+      { id: 'cashbank-transfers', label: 'Mutasi / Setor Kas', icon: 'arrow-left-right' },
+    ];
+    if (hasRole('superadmin', 'owner')) {
+      finItems.push({ id: 'cashbank-non-cashier', label: 'Transaksi Kas Non-Kasir', icon: 'receipt-text' });
+    }
     groups.push({
       key: 'finance',
       title: 'Keuangan',
-      items: [{ id: 'cashbank', label: 'Kas & Bank', icon: 'wallet' }],
+      items: finItems,
     });
 
     groups.push({
       key: 'master',
       title: 'Data Master',
       items: [
-        { id: 'master:categories', label: 'Master Kategori', icon: 'layers' },
-        { id: 'master:products', label: 'Master Menu & Produk', icon: 'coffee' },
-        { id: 'master:raw_materials', label: 'Master Bahan Baku', icon: 'package' },
-        { id: 'master:promos', label: 'Master Promo', icon: 'tag' },
-        { id: 'master:suppliers', label: 'Master Supplier', icon: 'building-2' },
-        { id: 'master:payment_methods', label: 'Master Metode Bayar', icon: 'credit-card' },
-        { id: 'master:addons', label: 'Master Varian & Add-On', icon: 'sliders' },
+        { id: 'master-categories', label: 'Master Kategori', icon: 'layers' },
+        { id: 'master-products', label: 'Master Menu & Produk', icon: 'coffee' },
+        { id: 'master-raw-materials', label: 'Master Bahan Baku', icon: 'package' },
+        { id: 'master-promos', label: 'Master Promo', icon: 'tag' },
+        { id: 'master-suppliers', label: 'Master Supplier', icon: 'building-2' },
+        { id: 'master-payment-methods', label: 'Master Metode Bayar', icon: 'credit-card' },
+        { id: 'master-addons', label: 'Master Varian & Add-On', icon: 'sliders' },
       ],
     });
 
@@ -183,7 +229,8 @@ export function getNavGroupsForRole() {
       key: 'system',
       title: 'Sistem & Audit',
       items: [
-        { id: 'settings', label: 'Pengaturan', icon: 'settings' },
+        { id: 'users', label: 'Manajemen Pengguna', icon: 'users' },
+        { id: 'settings', label: 'Pengaturan Sistem', icon: 'settings' },
         { id: 'activity-log', label: 'Log Aktivitas', icon: 'shield-check' },
       ],
     });
@@ -197,8 +244,8 @@ export function renderSidebar() {
   if (!container) return;
 
   const groups = getNavGroupsForRole();
-  const currentId = store.activeView === 'master' ? `master:${store.masterTab}` : store.activeView;
-  if (store.activeView === 'master') store.sidebarGroups.master = true;
+  const currentId = store.activeView;
+  if (currentId.startsWith('master-')) store.sidebarGroups.master = true;
 
   container.innerHTML = groups
     .map((g) => {

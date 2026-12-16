@@ -16,6 +16,9 @@
     },
     "dependencies": {
         "chart.js": "^4.6.3",
-        "lucide": "^1.92.0"
+        "datatables.net-dt": "^3.1.8",
+        "jquery": "^4.1.0",
+        "lucide": "^1.92.0",
+        "select2": "^4.2.0"
     }
 }

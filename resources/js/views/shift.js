@@ -3,212 +3,45 @@ import { buildShiftZReportLines } from '../pos/printer58mm.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { openReceiptPreviewModal, showToast, updateTopbarStatus } from '../ui/shell.js';
+import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
+import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
 
 let lastClosedSummary = null;
 
-export async function renderShiftView(container) {
-  let shiftsList = [];
-  let drawerBalance = store.drawerBalance || 0;
-  let defaultFloat = Number(store.settings?.default_drawer_float || 300000);
-
-  if (store.isOnline) {
-    try {
-      const [curResp, listResp] = await Promise.all([apiFetch('/api/shifts/current'), apiFetch('/api/shifts')]);
-      store.activeShift = curResp.active_shift;
-      drawerBalance = Number(curResp.drawer_balance || 0);
-      defaultFloat = Number(curResp.default_drawer_float || 300000);
-      store.drawerBalance = drawerBalance;
-      shiftsList = listResp.shifts || [];
-      await idbSet('active_shift', store.activeShift);
-      await idbSet('drawer_balance', drawerBalance);
-    } catch (_) {}
-  }
-
-  const active = store.activeShift;
-
-  container.innerHTML = `
-    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+function openShiftModal(drawerBalance, defaultFloat, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Buka / Tutup Shift Kasir</h1>
-        <p class="text-xs text-[#6E5849]">Kendali modal laci kasir, rekonsiliasi fisik akhir shift, Z-Report 58mm, dan estafet setor kelebihan kas.</p>
+        <h3 class="font-bold text-base">Buka Shift Baru</h3>
+        <p class="text-[11px] text-[#E5DACB]/80">Mendukung pola Modal Tetap (Fixed Float) maupun Estafet Antar-Shift.</p>
       </div>
-      <div class="px-4 py-2.5 rounded-2xl bg-white border border-[#E5DACB] shadow-card flex items-center gap-3">
-        <span class="text-xs text-[#6E5849]">Saldo Laci Sistem (1101):</span>
-        <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(drawerBalance)}</span>
-      </div>
-    </section>
-
-    ${
-      lastClosedSummary
-        ? `<section class="bg-[#DCFCE7] border border-[#15803D]/30 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 animate-fade-up">
-             <div class="space-y-1">
-               <p class="text-sm font-bold text-[#15803D]">Shift ${escapeHtml(lastClosedSummary.shift.shift_code)} Ditutup</p>
-               <p class="text-xs text-[#3E2415]">
-                 Uang Fisik Aktual: <strong class="font-finance">${formatRupiah(lastClosedSummary.shift.actual_cash)}</strong> ·
-                 Standar Modal Tetap Laci: <strong class="font-finance">${formatRupiah(lastClosedSummary.default_drawer_float)}</strong> ·
-                 Kelebihan Kas: <strong class="font-finance">${formatRupiah(lastClosedSummary.excess_cash)}</strong>
-               </p>
-             </div>
-             <div class="flex flex-wrap gap-2">
-               <button id="shiftPrintLastZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#15803D]/30 text-xs font-bold text-[#3E2415]">
-                 <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Z-Report 58mm
-               </button>
-               ${
-                 lastClosedSummary.excess_cash > 0
-                   ? `<button id="shiftExcessTransferBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-sm">
-                        <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Setor Kelebihan Kas ke Brankas / Bank (${formatRupiah(lastClosedSummary.excess_cash)})
-                      </button>`
-                   : ''
-               }
-             </div>
-           </section>`
-        : ''
-    }
-
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Left 5 cols: Active Shift Form (Open or Close) -->
-      <div class="lg:col-span-5 bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-        ${
-          !active
-            ? `<div class="px-5 py-4 bg-[#3E2415] text-[#FAF6F0]">
-                 <h2 class="font-bold text-base">Buka Shift Baru</h2>
-                 <p class="text-[11px] text-[#E5DACB]/80">Mendukung pola Modal Tetap (Fixed Float) maupun Estafet Antar-Shift.</p>
-               </div>
-               <form id="openShiftForm" class="p-5 space-y-4 text-xs">
-                 <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] flex items-center justify-between gap-2">
-                   <div>
-                     <p class="text-[11px] text-[#6E5849] font-medium">Saldo Laci Sistem (1101)</p>
-                     <p class="font-finance font-bold text-base text-[#3E2415]">${formatRupiah(drawerBalance)}</p>
-                   </div>
-                   <button type="button" id="useSystemDrawerBtn" class="px-3 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold text-[11px] shadow-xs">
-                     Gunakan Saldo Laci Sistem
-                   </button>
-                 </div>
-                 <div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Modal Awal Laci (Rp) *</label>
-                   <input id="openCashInput" name="opening_cash" type="number" min="0" required value="${defaultFloat}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
-                 </div>
-                 <div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Catatan Buka Shift (Opsional)</label>
-                   <input name="notes" type="text" placeholder="Contoh: Shift 1 Pagi" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
-                 </div>
-                 <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold text-xs shadow-sm">
-                   Buka Shift Kasir
-                 </button>
-               </form>`
-            : `<div class="px-5 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
-                 <div>
-                   <h2 class="font-bold text-base">Tutup Shift ${escapeHtml(active.shift_code)}</h2>
-                   <p class="text-[11px] text-[#E5DACB]/80">Petugas: ${escapeHtml(active.user_name || '-')} · Buka: ${escapeHtml(formatDateTime(active.opened_at))}</p>
-                 </div>
-                 <span class="px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-bold">AKTIF</span>
-               </div>
-               <form id="closeShiftForm" class="p-5 space-y-4 text-xs">
-                 <div class="p-4 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2">
-                   <div class="flex justify-between text-[#6E5849]">
-                     <span>Modal Awal Laci</span>
-                     <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.opening_cash)}</span>
-                   </div>
-                   <div class="flex justify-between text-[#6E5849]">
-                     <span>Penjualan Tunai (Masuk Laci)</span>
-                     <span class="font-finance font-semibold text-[#15803D]">+${formatRupiah(active.cash_sales_total || 0)}</span>
-                   </div>
-                   <div class="flex justify-between text-[#6E5849]">
-                     <span>Penjualan Non-Tunai (QRIS/Bank)</span>
-                     <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.non_cash_sales_total || 0)}</span>
-                   </div>
-                   <div class="flex justify-between text-[#6E5849]">
-                     <span>Pembelian / Petty Cash dari Laci</span>
-                     <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
-                   </div>
-                   <div class="flex justify-between text-sm font-bold text-[#3E2415] pt-2 border-t border-[#E5DACB]">
-                     <span>Target Uang Fisik Sistem</span>
-                     <span class="font-finance">${formatRupiah(active.expected_cash)}</span>
-                   </div>
-                 </div>
-
-                 <div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Total Uang Fisik Aktual di Laci (Rp) *</label>
-                   <input id="closeActualCashInput" name="actual_cash" type="number" min="0" required value="${active.expected_cash}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-base text-[#3E2415] outline-none focus:border-[#B87A3D]" />
-                   <p id="closeDiscrepancyHint" class="mt-1.5 text-[11.5px] font-semibold text-[#15803D]">Selisih: Rp 0 (Pas)</p>
-                 </div>
-                 <div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Catatan Tutup Shift</label>
-                   <textarea name="notes" rows="2" placeholder="Catatan serah terima atau keterangan selisih..." class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]"></textarea>
-                 </div>
-                 <div class="flex gap-2">
-                   <button type="button" id="previewActiveZBtn" class="px-3.5 py-2.5 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] font-semibold text-[#3E2415]">
-                     Pratinjau Z-Report
-                   </button>
-                   <button type="submit" class="flex-1 py-2.5 px-4 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold shadow-sm">
-                     Sahkan Tutup Shift
-                   </button>
-                 </div>
-               </form>`
-        }
-      </div>
-
-      <!-- Right 7 cols: Shift History -->
-      <div class="lg:col-span-7 bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-        <div class="px-5 py-4 border-b border-[#E5DACB] flex items-center justify-between">
-          <h2 class="font-bold text-base text-[#3E2415]">Riwayat Sesi Shift</h2>
-          <span class="text-xs text-[#6E5849]">${shiftsList.length} sesi tercatat</span>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="openShiftModalForm" class="p-6 space-y-4 text-xs">
+      <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] flex items-center justify-between gap-2">
+        <div>
+          <p class="text-[11px] text-[#6E5849] font-medium">Saldo Laci Sistem (1101)</p>
+          <p class="font-finance font-bold text-base text-[#3E2415]">${formatRupiah(drawerBalance)}</p>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[600px]">
-            <thead>
-              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Shift</th>
-                <th class="py-3 px-3">Kasir</th>
-                <th class="py-3 px-3">Modal Awal</th>
-                <th class="py-3 px-3">Target</th>
-                <th class="py-3 px-3">Fisik Aktual</th>
-                <th class="py-3 px-3">Selisih</th>
-                <th class="py-3 pl-3 pr-5 text-right">Z-Report</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-              ${
-                shiftsList.length === 0
-                  ? '<tr><td colspan="7" class="py-10 text-center text-[#6E5849]">Belum ada riwayat shift.</td></tr>'
-                  : shiftsList
-                      .map(
-                        (sh) => `
-                      <tr class="hover:bg-[#FAF6F0]/80">
-                        <td class="py-3 pl-5 pr-3">
-                          <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(sh.shift_code)}</span>
-                          <span class="block text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(sh.opened_at))}</span>
-                        </td>
-                        <td class="py-3 px-3 font-medium text-[#3E2415]">${escapeHtml(sh.user_name || '-')}</td>
-                        <td class="py-3 px-3 font-finance">${formatRupiah(sh.opening_cash)}</td>
-                        <td class="py-3 px-3 font-finance">${formatRupiah(sh.expected_cash)}</td>
-                        <td class="py-3 px-3 font-finance font-bold text-[#3E2415]">${sh.actual_cash !== null ? formatRupiah(sh.actual_cash) : '-'}</td>
-                        <td class="py-3 px-3 font-finance font-bold ${
-                          Number(sh.discrepancy) === 0
-                            ? 'text-[#15803D]'
-                            : Number(sh.discrepancy) > 0
-                              ? 'text-[#B45309]'
-                              : 'text-[#B91C1C]'
-                        }">${sh.status === 'closed' ? formatRupiah(sh.discrepancy) : 'Aktif'}</td>
-                        <td class="py-3 pl-3 pr-5 text-right">
-                          <button data-zreport-id="${sh.id}" class="shift-z-btn p-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415]">
-                            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-                          </button>
-                        </td>
-                      </tr>`
-                      )
-                      .join('')
-              }
-            </tbody>
-          </table>
-        </div>
+        <button type="button" id="useSystemDrawerBtn" class="px-3 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold text-[11px] shadow-xs">
+          Gunakan Saldo Laci Sistem
+        </button>
       </div>
-    </section>
-  `;
-
-  refreshIcons();
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Modal Awal Laci (Rp) *</label>
+        <input id="openCashInput" name="opening_cash" type="number" min="0" required value="${defaultFloat}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+      </div>
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Catatan Buka Shift (Opsional)</label>
+        <input name="notes" type="text" placeholder="Contoh: Shift 1 Pagi" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Buka Shift Kasir</button>
+      </div>
+    </form>
+  `);
 
   document.getElementById('useSystemDrawerBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('openCashInput');
@@ -218,7 +51,7 @@ export async function renderShiftView(container) {
     }
   });
 
-  document.getElementById('openShiftForm')?.addEventListener('submit', async (e) => {
+  document.getElementById('openShiftModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
     const clientUuid = generateUuid();
@@ -239,8 +72,9 @@ export async function renderShiftView(container) {
         await idbSet('active_shift', store.activeShift);
         lastClosedSummary = null;
         updateTopbarStatus();
+        closeModal();
         showToast(resp.message, 'success');
-        renderShiftView(container);
+        onDone();
         return;
       } catch (err) {
         if (!err.isNetwork) {
@@ -268,13 +102,64 @@ export async function renderShiftView(container) {
     await idbSet('active_shift', store.activeShift);
     lastClosedSummary = null;
     updateTopbarStatus();
+    closeModal();
     showToast('Shift dibuka secara offline dan masuk antrean sync.', 'warning');
-    renderShiftView(container);
+    onDone();
   });
+}
+
+function openCloseShiftModal(active, defaultFloat, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-base">Tutup Shift ${escapeHtml(active.shift_code)}</h3>
+        <p class="text-[11px] text-[#E5DACB]/80">Petugas: ${escapeHtml(active.user_name || '-')} · Buka: ${escapeHtml(formatDateTime(active.opened_at))}</p>
+      </div>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="closeShiftModalForm" class="p-6 space-y-4 text-xs overflow-y-auto">
+      <div class="p-4 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2">
+        <div class="flex justify-between text-[#6E5849]">
+          <span>Modal Awal Laci</span>
+          <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.opening_cash)}</span>
+        </div>
+        <div class="flex justify-between text-[#6E5849]">
+          <span>Penjualan Tunai (Masuk Laci)</span>
+          <span class="font-finance font-semibold text-[#15803D]">+${formatRupiah(active.cash_sales_total || 0)}</span>
+        </div>
+        <div class="flex justify-between text-[#6E5849]">
+          <span>Penjualan Non-Tunai (QRIS/Bank)</span>
+          <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.non_cash_sales_total || 0)}</span>
+        </div>
+        <div class="flex justify-between text-[#6E5849]">
+          <span>Pembelian / Petty Cash dari Laci</span>
+          <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
+        </div>
+        <div class="flex justify-between text-sm font-bold text-[#3E2415] pt-2 border-t border-[#E5DACB]">
+          <span>Target Uang Fisik Sistem</span>
+          <span class="font-finance">${formatRupiah(active.expected_cash)}</span>
+        </div>
+      </div>
+
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Total Uang Fisik Aktual di Laci (Rp) *</label>
+        <input id="closeActualCashInput" name="actual_cash" type="number" min="0" required value="${active.expected_cash}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-base text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+        <p id="closeDiscrepancyHint" class="mt-1.5 text-[11.5px] font-semibold text-[#15803D]">Selisih: Rp 0 (Pas)</p>
+      </div>
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Catatan Tutup Shift</label>
+        <textarea name="notes" rows="2" placeholder="Catatan serah terima atau keterangan selisih..." class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">${escapeHtml(active.notes || '')}</textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold">Sahkan Tutup Shift</button>
+      </div>
+    </form>
+  `);
 
   const actualInput = document.getElementById('closeActualCashInput');
   const hint = document.getElementById('closeDiscrepancyHint');
-  if (actualInput && hint && active) {
+  if (actualInput && hint) {
     actualInput.addEventListener('input', () => {
       const diff = (Number(actualInput.value) || 0) - Number(active.expected_cash || 0);
       if (diff === 0) {
@@ -290,20 +175,7 @@ export async function renderShiftView(container) {
     });
   }
 
-  document.getElementById('previewActiveZBtn')?.addEventListener('click', () => {
-    if (!active) return;
-    const previewShift = {
-      ...active,
-      actual_cash: Number(document.getElementById('closeActualCashInput')?.value || active.expected_cash),
-      discrepancy: (Number(document.getElementById('closeActualCashInput')?.value || active.expected_cash)) - Number(active.expected_cash),
-    };
-    openReceiptPreviewModal({
-      title: `Z-Report Shift ${active.shift_code} (58mm)`,
-      lines: buildShiftZReportLines(previewShift, store.settings),
-    });
-  });
-
-  document.getElementById('closeShiftForm')?.addEventListener('submit', async (e) => {
+  document.getElementById('closeShiftModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
     const actualCash = Number(f.actual_cash.value) || 0;
@@ -327,8 +199,9 @@ export async function renderShiftView(container) {
         await idbSet('active_shift', null);
         await idbSet('drawer_balance', actualCash);
         updateTopbarStatus();
+        closeModal();
         showToast(resp.message, 'success');
-        renderShiftView(container);
+        onDone();
         return;
       } catch (err) {
         if (!err.isNetwork) {
@@ -363,8 +236,227 @@ export async function renderShiftView(container) {
     await idbSet('active_shift', null);
     await idbSet('drawer_balance', actualCash);
     updateTopbarStatus();
+    closeModal();
     showToast('Tutup shift dicatat offline dan masuk antrean sync.', 'warning');
-    renderShiftView(container);
+    onDone();
+  });
+}
+
+function openEditShiftNotesModal(sh, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">Edit Catatan Shift ${escapeHtml(sh.shift_code)}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="editShiftNotesForm" class="p-6 space-y-3.5 text-xs">
+      <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] space-y-1">
+        <p><span class="text-[#6E5849]">Petugas:</span> <strong>${escapeHtml(sh.user_name || '-')}</strong></p>
+        <p><span class="text-[#6E5849]">Modal Awal:</span> <strong class="font-finance">${formatRupiah(sh.opening_cash)}</strong> · <span class="text-[#6E5849]">Target:</span> <strong class="font-finance">${formatRupiah(sh.expected_cash)}</strong></p>
+      </div>
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Catatan Shift</label>
+        <textarea name="notes" rows="3" placeholder="Tambahkan catatan shift..." class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">${escapeHtml(sh.notes || '')}</textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan Catatan</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('editShiftNotesForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const resp = await apiFetch(`/api/shifts/${sh.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ notes: e.target.notes.value.trim() || null }),
+      });
+      closeModal();
+      showToast(resp.message, 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+export async function renderShiftView(container) {
+  let shiftsList = [];
+  let drawerBalance = store.drawerBalance || 0;
+  let defaultFloat = Number(store.settings?.default_drawer_float || 300000);
+
+  if (store.isOnline) {
+    try {
+      const [curResp, listResp] = await Promise.all([apiFetch('/api/shifts/current'), apiFetch('/api/shifts')]);
+      store.activeShift = curResp.active_shift;
+      drawerBalance = Number(curResp.drawer_balance || 0);
+      defaultFloat = Number(curResp.default_drawer_float || 300000);
+      store.drawerBalance = drawerBalance;
+      shiftsList = listResp.shifts || [];
+      await idbSet('active_shift', store.activeShift);
+      await idbSet('drawer_balance', drawerBalance);
+    } catch (_) {}
+  }
+
+  const active = store.activeShift;
+  const isOwnerOrSuper = hasRole('superadmin', 'owner');
+  const reload = () => renderShiftView(container);
+
+  cleanupContainerUI(container);
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Buka / Tutup Shift Kasir</h1>
+        <p class="text-xs text-[#6E5849]">Kendali modal laci kasir, rekonsiliasi fisik akhir shift, Z-Report 58mm, dan estafet setor kelebihan kas.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="px-4 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card flex items-center gap-2">
+          <span class="text-xs text-[#6E5849]">Saldo Laci (1101):</span>
+          <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(drawerBalance)}</span>
+        </div>
+        ${
+          !active
+            ? `<button id="openShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
+                 <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buka Shift Baru
+               </button>`
+            : `<button id="previewActiveZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
+                 <i data-lucide="printer" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Pratinjau Z-Report
+               </button>
+               <button id="closeShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shadow-xs">
+                 <i data-lucide="lock" class="w-3.5 h-3.5"></i> Tutup Shift ${escapeHtml(active.shift_code)}
+               </button>`
+        }
+      </div>
+    </section>
+
+    ${
+      active
+        ? `<section class="bg-[#3E2415] text-[#FAF6F0] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-card animate-fade-up">
+             <div class="space-y-1">
+               <div class="flex items-center gap-2">
+                 <span class="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-bold">SHIFT AKTIF</span>
+                 <h2 class="font-bold text-base">Shift ${escapeHtml(active.shift_code)} — ${escapeHtml(active.user_name || '-')}</h2>
+               </div>
+               <p class="text-[11.5px] text-[#E5DACB]/80">Dibuka: ${escapeHtml(formatDateTime(active.opened_at))}</p>
+             </div>
+             <div class="flex flex-wrap gap-5 text-xs">
+               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Modal Awal</span><span class="font-finance font-bold text-sm">${formatRupiah(active.opening_cash)}</span></div>
+               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Penjualan Tunai</span><span class="font-finance font-bold text-sm text-[#DCFCE7]">+${formatRupiah(active.cash_sales_total || 0)}</span></div>
+               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Non-Tunai</span><span class="font-finance font-bold text-sm">${formatRupiah(active.non_cash_sales_total || 0)}</span></div>
+               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Target Laci</span><span class="font-finance font-bold text-base text-[#B87A3D]">${formatRupiah(active.expected_cash)}</span></div>
+             </div>
+           </section>`
+        : ''
+    }
+
+    ${
+      lastClosedSummary
+        ? `<section class="bg-[#DCFCE7] border border-[#15803D]/30 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 animate-fade-up">
+             <div class="space-y-1">
+               <p class="text-sm font-bold text-[#15803D]">Shift ${escapeHtml(lastClosedSummary.shift.shift_code)} Ditutup</p>
+               <p class="text-xs text-[#3E2415]">
+                 Uang Fisik Aktual: <strong class="font-finance">${formatRupiah(lastClosedSummary.shift.actual_cash)}</strong> ·
+                 Standar Modal Tetap Laci: <strong class="font-finance">${formatRupiah(lastClosedSummary.default_drawer_float)}</strong> ·
+                 Kelebihan Kas: <strong class="font-finance">${formatRupiah(lastClosedSummary.excess_cash)}</strong>
+               </p>
+             </div>
+             <div class="flex flex-wrap gap-2">
+               <button id="shiftPrintLastZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#15803D]/30 text-xs font-bold text-[#3E2415]">
+                 <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Z-Report 58mm
+               </button>
+               ${
+                 lastClosedSummary.excess_cash > 0
+                   ? `<button id="shiftExcessTransferBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-sm">
+                        <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Setor Kelebihan Kas ke Brankas / Bank (${formatRupiah(lastClosedSummary.excess_cash)})
+                      </button>`
+                   : ''
+               }
+             </div>
+           </section>`
+        : ''
+    }
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="px-5 py-4 border-b border-[#E5DACB] flex items-center justify-between">
+        <h2 class="font-bold text-base text-[#3E2415]">Riwayat Sesi Shift</h2>
+        <span class="text-xs text-[#6E5849]">${shiftsList.length} sesi tercatat</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table id="shiftHistoryTable" class="w-full text-left border-collapse min-w-[760px]">
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Shift</th>
+              <th class="py-3 px-3">Kasir</th>
+              <th class="py-3 px-3 text-right">Modal Awal</th>
+              <th class="py-3 px-3 text-right">Target</th>
+              <th class="py-3 px-3 text-right">Fisik Aktual</th>
+              <th class="py-3 px-3 text-right">Selisih</th>
+              <th class="py-3 px-3">Catatan</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${shiftsList
+              .map(
+                (sh) => `
+                <tr class="hover:bg-[#FAF6F0]/80">
+                  <td class="py-3 pl-5 pr-3" data-order="${Date.parse(sh.opened_at) || 0}">
+                    <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(sh.shift_code)}</span>
+                    <span class="block text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(sh.opened_at))}</span>
+                  </td>
+                  <td class="py-3 px-3 font-medium text-[#3E2415]">${escapeHtml(sh.user_name || '-')}</td>
+                  <td class="py-3 px-3 text-right font-finance" data-order="${Number(sh.opening_cash) || 0}">${formatRupiah(sh.opening_cash)}</td>
+                  <td class="py-3 px-3 text-right font-finance" data-order="${Number(sh.expected_cash) || 0}">${formatRupiah(sh.expected_cash)}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${sh.actual_cash !== null ? Number(sh.actual_cash) : -1}">${sh.actual_cash !== null ? formatRupiah(sh.actual_cash) : '-'}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold ${
+                    Number(sh.discrepancy) === 0
+                      ? 'text-[#15803D]'
+                      : Number(sh.discrepancy) > 0
+                        ? 'text-[#B45309]'
+                        : 'text-[#B91C1C]'
+                  }" data-order="${sh.status === 'closed' ? Number(sh.discrepancy) || 0 : 0}">${sh.status === 'closed' ? formatRupiah(sh.discrepancy) : 'Aktif'}</td>
+                  <td class="py-3 px-3 text-[#6E5849] max-w-[180px] truncate">${escapeHtml(sh.notes || '-')}</td>
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                    <button data-zreport-id="${sh.id}" title="Cetak Z-Report" class="shift-z-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
+                      <i data-lucide="printer" class="w-3.5 h-3.5"></i> Z-Report
+                    </button>
+                    <button data-edit-id="${sh.id}" title="Edit Catatan" class="shift-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                    </button>
+                    ${
+                      isOwnerOrSuper && sh.status === 'closed'
+                        ? `<button data-del-id="${sh.id}" title="Hapus Sesi" class="shift-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                           </button>`
+                        : ''
+                    }
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  refreshIcons();
+  initDataTables(container);
+
+  document.getElementById('openShiftTriggerBtn')?.addEventListener('click', () => {
+    openShiftModal(drawerBalance, defaultFloat, reload);
+  });
+
+  document.getElementById('closeShiftTriggerBtn')?.addEventListener('click', () => {
+    if (active) openCloseShiftModal(active, defaultFloat, reload);
+  });
+
+  document.getElementById('previewActiveZBtn')?.addEventListener('click', () => {
+    if (!active) return;
+    openReceiptPreviewModal({
+      title: `Z-Report Shift ${active.shift_code} (58mm)`,
+      lines: buildShiftZReportLines(active, store.settings),
+    });
   });
 
   document.getElementById('shiftPrintLastZBtn')?.addEventListener('click', () => {
@@ -378,7 +470,7 @@ export async function renderShiftView(container) {
   document.getElementById('shiftExcessTransferBtn')?.addEventListener('click', () => {
     if (!lastClosedSummary) return;
     if (!hasRole('superadmin', 'owner', 'spv')) {
-      showToast('Pintasan setor kas hanya dapat dieksekusi oleh SPV, Owner, atau Superadmin di modul Kas & Bank.', 'warning');
+      showToast('Pintasan setor kas hanya dapat dieksekusi oleh SPV, Owner, atau Superadmin di modul Mutasi / Setor Kas.', 'warning');
       return;
     }
     store.prefillTransfer = {
@@ -386,19 +478,41 @@ export async function renderShiftView(container) {
       amount: lastClosedSummary.excess_cash,
       description: `Setor kelebihan kas akhir Shift ${lastClosedSummary.shift.shift_code}`,
     };
-    store.cashBankTab = 'transfer';
-    window.KlassiekApp.navigateTo('cashbank');
+    window.KlassiekApp.navigateTo('cashbank-transfers');
   });
 
-  container.querySelectorAll('.shift-z-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sh = shiftsList.find((x) => String(x.id) === String(btn.dataset.zreportId));
+  document.getElementById('shiftHistoryTable')?.addEventListener('click', (e) => {
+    const zBtn = e.target.closest('.shift-z-btn');
+    if (zBtn) {
+      const sh = shiftsList.find((x) => String(x.id) === String(zBtn.dataset.zreportId));
       if (sh) {
         openReceiptPreviewModal({
           title: `Z-Report Shift ${sh.shift_code}`,
           lines: buildShiftZReportLines(sh, store.settings),
         });
       }
-    });
+      return;
+    }
+
+    const editBtn = e.target.closest('.shift-edit-btn');
+    if (editBtn) {
+      const sh = shiftsList.find((x) => String(x.id) === String(editBtn.dataset.editId));
+      if (sh) openEditShiftNotesModal(sh, reload);
+      return;
+    }
+
+    const delBtn = e.target.closest('.shift-del-btn');
+    if (delBtn) {
+      const sh = shiftsList.find((x) => String(x.id) === String(delBtn.dataset.delId));
+      openConfirmDeleteModal({
+        title: 'Hapus Sesi Shift',
+        message: `Yakin ingin menghapus sesi Shift "${sh?.shift_code || ''}"? (Hanya shift kosong tanpa penjualan/pembelian yang dapat dihapus.)`,
+        onConfirm: async () => {
+          await apiFetch(`/api/shifts/${delBtn.dataset.delId}`, { method: 'DELETE' });
+          showToast('Sesi Shift berhasil dihapus.', 'success');
+          reload();
+        },
+      });
+    }
   });
 }

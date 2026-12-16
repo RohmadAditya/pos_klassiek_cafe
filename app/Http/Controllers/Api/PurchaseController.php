@@ -75,4 +75,38 @@ class PurchaseController extends Controller
             'purchase' => $voided,
         ]);
     }
+
+    public function update(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
+    {
+        $validated = $request->validate([
+            'purchase_date' => ['nullable', 'date'],
+            'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
+            'expense_type' => ['required', 'in:raw_material_stock,operational_petty_cash'],
+            'expense_notes' => ['nullable', 'string', 'max:500'],
+            'funding_source' => ['required', 'in:cash_drawer,central_transfer'],
+            'cash_bank_account_id' => ['nullable', 'integer', 'exists:cash_bank_accounts,id'],
+            'total_amount' => ['nullable', 'numeric', 'min:0'],
+            'items' => ['required_if:expense_type,raw_material_stock', 'array'],
+            'items.*.raw_material_id' => ['required_with:items', 'integer', 'exists:raw_materials,id'],
+            'items.*.qty' => ['required_with:items', 'numeric', 'gt:0'],
+            'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
+        ]);
+
+        $updated = $inventory->updatePurchase($purchase, $request->user(), $validated);
+
+        return response()->json([
+            'message' => "Nota {$updated->purchase_no} berhasil diperbarui.",
+            'purchase' => $updated,
+        ]);
+    }
+
+    public function destroy(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
+    {
+        $purNo = $purchase->purchase_no;
+        $inventory->deletePurchase($purchase, $request->user());
+
+        return response()->json([
+            'message' => "Nota {$purNo} berhasil dihapus.",
+        ]);
+    }
 }

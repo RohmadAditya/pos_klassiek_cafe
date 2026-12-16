@@ -568,4 +568,162 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals(0, $this->bijiKopi->current_stock);
         $this->assertEquals(300000, $this->drawerAccount->current_balance);
     }
+
+    public function test_standalone_page_routes_and_modal_crud_edit_delete_integrity(): void
+    {
+        // Standalone Web Route RBAC checks
+        $this->actingAs($this->kasir);
+        $this->get('/gudang/stock-out')->assertOk();
+        $this->get('/gudang/opname')->assertStatus(403);
+        $this->get('/gudang/mutasi')->assertStatus(403);
+        $this->get('/kas-bank/non-kasir')->assertStatus(403);
+        $this->get('/pengguna')->assertStatus(403);
+
+        $this->actingAs($this->spv);
+        $this->get('/gudang/opname')->assertOk();
+        $this->get('/gudang/mutasi')->assertOk();
+        $this->get('/kas-bank/mutasi')->assertOk();
+        $this->get('/kas-bank/non-kasir')->assertStatus(403);
+        $this->get('/pengguna')->assertStatus(403);
+
+        $this->actingAs($this->owner);
+        $this->get('/kas-bank/non-kasir')->assertOk();
+        $this->get('/pengguna')->assertOk();
+
+        // 1. CashBank Account CRUD + cash_drawer delete guard
+        Sanctum::actingAs($this->owner);
+        $this->deleteJson("/api/cash-bank/accounts/{$this->drawerAccount->id}")->assertStatus(422);
+        $newAcc = $this->postJson('/api/cash-bank/accounts', [
+            'name' => 'Bank Mandiri Test',
+            'account_type' => 'bank_account',
+            'account_number' => '123456789',
+            'current_balance' => 1000000,
+        ])->assertCreated()->json('account');
+
+        $this->putJson("/api/cash-bank/accounts/{$newAcc['id']}", [
+            'name' => 'Bank Mandiri Updated',
+            'account_number' => '987654321',
+            'is_active' => true,
+        ])->assertOk();
+        $this->deleteJson("/api/cash-bank/accounts/{$newAcc['id']}")->assertOk();
+
+        // 2. CashBank Transfer Edit & Delete restores balances & ledger
+        $trf = $this->postJson('/api/cash-bank/transfer', [
+            'from_account_id' => $this->drawerAccount->id,
+            'to_account_id' => $this->bankAccount->id,
+            'amount' => 100000,
+            'description' => 'Setor awal',
+        ])->assertCreated()->json('transaction');
+
+        $this->putJson("/api/cash-bank/transactions/{$trf['id']}", [
+            'from_account_id' => $this->drawerAccount->id,
+            'to_account_id' => $this->bankAccount->id,
+            'amount' => 150000,
+            'description' => 'Setor revisi',
+        ])->assertOk();
+
+        $this->drawerAccount->refresh();
+        $this->bankAccount->refresh();
+        $this->assertEquals(150000, $this->drawerAccount->current_balance);
+        $this->assertEquals(5150000, $this->bankAccount->current_balance);
+
+        $this->deleteJson("/api/cash-bank/transactions/{$trf['id']}")->assertOk();
+        $this->drawerAccount->refresh();
+        $this->bankAccount->refresh();
+        $this->assertEquals(300000, $this->drawerAccount->current_balance);
+        $this->assertEquals(5000000, $this->bankAccount->current_balance);
+
+        // 3. CashBank Non-Cashier Edit & Delete + SPV RBAC guard
+        $coa5202 = ChartOfAccount::where('code', '5202')->firstOrFail();
+        $nc = $this->postJson('/api/cash-bank/non-cashier', [
+            'type' => 'cash_out',
+            'account_id' => $this->bankAccount->id,
+            'coa_id' => $coa5202->id,
+            'amount' => 200000,
+            'description' => 'Bayar internet',
+        ])->assertCreated()->json('transaction');
+
+        Sanctum::actingAs($this->spv);
+        $this->deleteJson("/api/cash-bank/transactions/{$nc['id']}")->assertStatus(403);
+
+        Sanctum::actingAs($this->owner);
+        $this->putJson("/api/cash-bank/transactions/{$nc['id']}", [
+            'type' => 'cash_out',
+            'account_id' => $this->bankAccount->id,
+            'coa_id' => $coa5202->id,
+            'amount' => 250000,
+            'description' => 'Bayar internet revisi',
+        ])->assertOk();
+        $this->bankAccount->refresh();
+        $this->assertEquals(4750000, $this->bankAccount->current_balance);
+
+        $this->deleteJson("/api/cash-bank/transactions/{$nc['id']}")->assertOk();
+        $this->bankAccount->refresh();
+        $this->assertEquals(5000000, $this->bankAccount->current_balance);
+
+        // 4. Warehouse Stock Out Edit & Delete restores stock
+        $soResp = $this->postJson('/api/warehouse/stock-out', [
+            'notes' => 'Ambil susu bar',
+            'items' => [['raw_material_id' => $this->susuUht->id, 'qty' => 1000]],
+        ])->assertCreated()->json('movements.0');
+
+        $this->susuUht->refresh();
+        $this->assertEquals(19000, $this->susuUht->current_stock);
+
+        $this->putJson("/api/warehouse/stock-out/{$soResp['id']}", [
+            'qty' => 2500,
+            'notes' => 'Revisi ambil susu',
+        ])->assertOk();
+        $this->susuUht->refresh();
+        $this->assertEquals(17500, $this->susuUht->current_stock);
+
+        $this->deleteJson("/api/warehouse/stock-out/{$soResp['id']}")->assertOk();
+        $this->susuUht->refresh();
+        $this->assertEquals(20000, $this->susuUht->current_stock);
+
+        // 5. Draft Stock Opname Delete
+        $opDraft = $this->postJson('/api/warehouse/opnames', ['notes' => 'Draft Opname'])->assertCreated()->json('opname');
+        $this->deleteJson("/api/warehouse/opnames/{$opDraft['id']}")->assertOk();
+
+        // 6. Purchase Edit & Delete restores stock and balance
+        $pur = $this->postJson('/api/purchases', [
+            'expense_type' => 'raw_material_stock',
+            'funding_source' => 'cash_drawer',
+            'items' => [['raw_material_id' => $this->bijiKopi->id, 'qty' => 2, 'unit_cost' => 50000]],
+        ])->assertCreated()->json('purchase');
+
+        $this->putJson("/api/purchases/{$pur['id']}", [
+            'expense_type' => 'raw_material_stock',
+            'funding_source' => 'cash_drawer',
+            'expense_notes' => 'Revisi qty beli',
+            'items' => [['raw_material_id' => $this->bijiKopi->id, 'qty' => 3, 'unit_cost' => 50000]],
+        ])->assertOk();
+
+        $this->bijiKopi->refresh();
+        $this->drawerAccount->refresh();
+        $this->assertEquals(3, $this->bijiKopi->current_stock);
+        $this->assertEquals(150000, $this->drawerAccount->current_balance);
+
+        $this->deleteJson("/api/purchases/{$pur['id']}")->assertOk();
+        $this->bijiKopi->refresh();
+        $this->drawerAccount->refresh();
+        $this->assertEquals(0, $this->bijiKopi->current_stock);
+        $this->assertEquals(300000, $this->drawerAccount->current_balance);
+
+        // 7. User Delete + Self-delete guard
+        $this->deleteJson("/api/settings/users/{$this->owner->id}")->assertStatus(422);
+        $tempUser = $this->postJson('/api/settings/users', [
+            'name' => 'Temp Kasir',
+            'email' => 'temp@test.id',
+            'password' => 'secret123',
+            'role' => 'kasir',
+        ])->assertCreated()->json('user');
+        $this->deleteJson("/api/settings/users/{$tempUser['id']}")->assertOk();
+
+        // 8. Shift Notes Edit & Empty Closed Shift Delete
+        $emptyShift = $this->postJson('/api/shifts/open', ['opening_cash' => 300000])->assertCreated()->json('shift');
+        $this->putJson("/api/shifts/{$emptyShift['id']}", ['notes' => 'Catatan baru'])->assertOk();
+        $this->postJson("/api/shifts/{$emptyShift['id']}/close", ['actual_cash' => 300000])->assertOk();
+        $this->deleteJson("/api/shifts/{$emptyShift['id']}")->assertOk();
+    }
 }

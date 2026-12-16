@@ -1,5 +1,6 @@
 import { apiFetch, getAuthToken } from '../api.js';
 import { canSeeHpp, refreshIcons, store } from '../state.js';
+import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
 import { showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, todayYmd } from '../utils/format.js';
 
@@ -36,7 +37,7 @@ const REPORT_CARDS = [
   {
     id: 'sales-void',
     title: 'Laporan Penjualan & Audit Void',
-    desc: 'Daftar transaksi penjualan lengkap dan tab khusus audit pembatalan invoice beserta pengotorisasi PIN.',
+    desc: 'Daftar transaksi penjualan lengkap serta rincian audit pembatalan invoice beserta pengotorisasi PIN.',
     icon: 'receipt-text',
     restricted: false,
   },
@@ -64,6 +65,8 @@ export async function renderReportsView(container) {
     const allowed = visibleCards.some((c) => c.id === store.reportType);
     if (!allowed) store.reportType = 'grid';
   }
+
+  cleanupContainerUI(container);
 
   if (!store.reportType || store.reportType === 'grid') {
     container.innerHTML = `
@@ -250,10 +253,10 @@ export async function renderReportsView(container) {
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="px-5 py-3 bg-[#F3ECE1] border-b border-[#E5DACB] font-bold text-xs text-[#3E2415]">Mutasi / Setor Kas Internal (Tanpa Memengaruhi Arus Kas Bersih Total)</div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table id="repCashFlowTransfersTable" class="w-full text-left text-xs">
               <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 px-4">No</th><th class="py-2.5 px-3">Dari</th><th class="py-2.5 px-3">Tujuan</th><th class="py-2.5 px-3">Keterangan</th><th class="py-2.5 px-4 text-right">Nominal</th></tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.transfers || []).length === 0 ? '<tr><td colspan="5" class="py-6 text-center text-[#6E5849]">Tidak ada transfer internal.</td></tr>' : (d.transfers || []).map((t) => `<tr><td class="py-2.5 px-4 font-finance font-bold">${escapeHtml(t.trx_no)}</td><td class="py-2.5 px-3">${escapeHtml(t.from)}</td><td class="py-2.5 px-3">${escapeHtml(t.to)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(t.description || '-')}</td><td class="py-2.5 px-4 text-right font-finance font-bold">${formatRupiah(t.amount)}</td></tr>`).join('')}
+                ${(d.transfers || []).map((t) => `<tr><td class="py-2.5 px-4 font-finance font-bold">${escapeHtml(t.trx_no)}</td><td class="py-2.5 px-3">${escapeHtml(t.from)}</td><td class="py-2.5 px-3">${escapeHtml(t.to)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(t.description || '-')}</td><td class="py-2.5 px-4 text-right font-finance font-bold" data-order="${Number(t.amount) || 0}">${formatRupiah(t.amount)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -263,12 +266,14 @@ export async function renderReportsView(container) {
       const d = await apiFetch(`/api/reports/general-ledger?${qs}${coaParam}`);
       detail.innerHTML = `
         <div class="bg-white rounded-2xl border border-[#E5DACB] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <label class="font-bold text-[#3E2415]">Filter Akun COA:</label>
-            <select id="glCoaFilter" class="px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
-              <option value="">Semua Akun COA</option>
-              ${(d.coas || []).map((c) => `<option value="${c.id}" ${String(repState.coaId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`).join('')}
-            </select>
+            <div class="w-64">
+              <select id="glCoaFilter" class="w-full px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
+                <option value="">Semua Akun COA</option>
+                ${(d.coas || []).map((c) => `<option value="${c.id}" ${String(repState.coaId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`).join('')}
+              </select>
+            </div>
           </div>
           <div class="flex gap-4 font-finance font-bold">
             <span>Total Debit: <span class="text-[#15803D]">${formatRupiah(d.total_debit)}</span></span>
@@ -277,12 +282,12 @@ export async function renderReportsView(container) {
         </div>
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse min-w-[780px] text-xs">
+            <table id="repGeneralLedgerTable" class="w-full text-left border-collapse min-w-[780px] text-xs">
               <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
                 <th class="py-3 pl-5 pr-3">Tanggal</th><th class="py-3 px-3">No. Ref</th><th class="py-3 px-3">Akun COA</th><th class="py-3 px-3">Keterangan</th><th class="py-3 px-3 text-right">Debit</th><th class="py-3 px-3 text-right">Kredit</th><th class="py-3 pl-3 pr-5 text-right">Saldo Berjalan</th>
               </tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.entries || []).map((e) => `<tr><td class="py-2.5 pl-5 pr-3 text-[#6E5849] whitespace-nowrap">${escapeHtml(formatDateTime(e.entry_date))}</td><td class="py-2.5 px-3 font-finance font-bold">${escapeHtml(e.reference_no)}</td><td class="py-2.5 px-3 font-semibold">${escapeHtml(e.account_name)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(e.description || '-')}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]">${e.debit > 0 ? formatRupiah(e.debit) : '-'}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]">${e.credit > 0 ? formatRupiah(e.credit) : '-'}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold">${formatRupiah(e.running_balance)}</td></tr>`).join('')}
+                ${(d.entries || []).map((e) => `<tr><td class="py-2.5 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(e.entry_date) || 0}">${escapeHtml(formatDateTime(e.entry_date))}</td><td class="py-2.5 px-3 font-finance font-bold">${escapeHtml(e.reference_no)}</td><td class="py-2.5 px-3 font-semibold">${escapeHtml(e.account_name)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(e.description || '-')}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]" data-order="${Number(e.debit) || 0}">${e.debit > 0 ? formatRupiah(e.debit) : '-'}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]" data-order="${Number(e.credit) || 0}">${e.credit > 0 ? formatRupiah(e.credit) : '-'}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold" data-order="${Number(e.running_balance) || 0}">${formatRupiah(e.running_balance)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -303,10 +308,10 @@ export async function renderReportsView(container) {
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="px-5 py-3 bg-[#F3ECE1] border-b border-[#E5DACB] font-bold text-xs text-[#3E2415]">Rincian Penjualan</div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[700px]">
+            <table id="repSalesTable" class="w-full text-left text-xs min-w-[700px]">
               <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 pl-5 pr-3">Invoice</th><th class="py-2.5 px-3">Waktu</th><th class="py-2.5 px-3">Pelanggan</th><th class="py-2.5 px-3">Metode</th><th class="py-2.5 px-3 text-right">Total</th>${showHpp ? '<th class="py-2.5 px-3 text-right">HPP</th><th class="py-2.5 pl-3 pr-5 text-right">Laba Kotor</th>' : ''}</tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.sales || []).map((s) => `<tr><td class="py-2.5 pl-5 pr-3 font-finance font-bold">${escapeHtml(s.invoice_no)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(formatDateTime(s.created_at))}</td><td class="py-2.5 px-3">${escapeHtml(s.customer_name || s.order_type)}</td><td class="py-2.5 px-3">${escapeHtml(s.payment_method || '-')}</td><td class="py-2.5 px-3 text-right font-finance font-bold">${formatRupiah(s.grand_total)}</td>${showHpp ? `<td class="py-2.5 px-3 text-right font-finance">${formatRupiah(s.total_hpp)}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold text-[#15803D]">${formatRupiah(s.gross_profit)}</td>` : ''}</tr>`).join('')}
+                ${(d.sales || []).map((s) => `<tr><td class="py-2.5 pl-5 pr-3 font-finance font-bold">${escapeHtml(s.invoice_no)}</td><td class="py-2.5 px-3 text-[#6E5849]" data-order="${Date.parse(s.created_at) || 0}">${escapeHtml(formatDateTime(s.created_at))}</td><td class="py-2.5 px-3">${escapeHtml(s.customer_name || s.order_type)}</td><td class="py-2.5 px-3">${escapeHtml(s.payment_method || '-')}</td><td class="py-2.5 px-3 text-right font-finance font-bold" data-order="${Number(s.grand_total) || 0}">${formatRupiah(s.grand_total)}</td>${showHpp ? `<td class="py-2.5 px-3 text-right font-finance" data-order="${Number(s.total_hpp) || 0}">${formatRupiah(s.total_hpp)}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold text-[#15803D]" data-order="${Number(s.gross_profit) || 0}">${formatRupiah(s.gross_profit)}</td>` : ''}</tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -314,10 +319,10 @@ export async function renderReportsView(container) {
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="px-5 py-3 bg-[#FEE2E2] border-b border-[#B91C1C]/20 font-bold text-xs text-[#B91C1C]">Audit Pembatalan (Invoice Void)</div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[660px]">
+            <table id="repVoidsTable" class="w-full text-left text-xs min-w-[660px]">
               <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 pl-5 pr-3">Invoice</th><th class="py-2.5 px-3">Waktu Void</th><th class="py-2.5 px-3">Pengotorisasi PIN</th><th class="py-2.5 px-3">Alasan Void</th><th class="py-2.5 pl-3 pr-5 text-right">Nilai</th></tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.voids || []).length === 0 ? '<tr><td colspan="5" class="py-6 text-center text-[#6E5849]">Tidak ada transaksi void pada periode ini.</td></tr>' : (d.voids || []).map((v) => `<tr><td class="py-2.5 pl-5 pr-3 font-finance font-bold">${escapeHtml(v.invoice_no)}</td><td class="py-2.5 px-3">${escapeHtml(formatDateTime(v.voided_at))}</td><td class="py-2.5 px-3 font-bold">${escapeHtml(v.void_authorized_by || '-')}</td><td class="py-2.5 px-3 text-[#B91C1C]">${escapeHtml(v.void_reason || '-')}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold">${formatRupiah(v.grand_total)}</td></tr>`).join('')}
+                ${(d.voids || []).map((v) => `<tr><td class="py-2.5 pl-5 pr-3 font-finance font-bold">${escapeHtml(v.invoice_no)}</td><td class="py-2.5 px-3" data-order="${Date.parse(v.voided_at) || 0}">${escapeHtml(formatDateTime(v.voided_at))}</td><td class="py-2.5 px-3 font-bold">${escapeHtml(v.void_authorized_by || '-')}</td><td class="py-2.5 px-3 text-[#B91C1C]">${escapeHtml(v.void_reason || '-')}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold" data-order="${Number(v.grand_total) || 0}">${formatRupiah(v.grand_total)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -331,10 +336,10 @@ export async function renderReportsView(container) {
             <span class="font-finance">Total Nilai Aset: ${formatRupiah(d.total_asset_value)}</span>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[760px]">
+            <table id="repWarehouseTable" class="w-full text-left text-xs min-w-[760px]">
               <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 pl-5 pr-3">Bahan Baku</th><th class="py-2.5 px-3 text-right">Stok Awal</th><th class="py-2.5 px-3 text-right">Stock In</th><th class="py-2.5 px-3 text-right">Stock Out</th><th class="py-2.5 px-3 text-right">Opname</th><th class="py-2.5 px-3 text-right">Stok Akhir</th><th class="py-2.5 pl-3 pr-5 text-right">Nilai Aset</th></tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.items || []).map((it) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(it.name)} <span class="text-[#6E5849] font-normal">(${escapeHtml(it.unit)})</span></td><td class="py-2.5 px-3 text-right font-finance">${it.start_stock}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]">+${it.stock_in}</td><td class="py-2.5 px-3 text-right font-finance text-[#B45309]">-${it.stock_out}</td><td class="py-2.5 px-3 text-right font-finance">${it.opname_adjustment}</td><td class="py-2.5 px-3 text-right font-finance font-bold">${it.current_stock}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold">${formatRupiah(it.asset_value)}</td></tr>`).join('')}
+                ${(d.items || []).map((it) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(it.name)} <span class="text-[#6E5849] font-normal">(${escapeHtml(it.unit)})</span></td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(it.start_stock) || 0}">${it.start_stock}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]" data-order="${Number(it.stock_in) || 0}">+${it.stock_in}</td><td class="py-2.5 px-3 text-right font-finance text-[#B45309]" data-order="${Number(it.stock_out) || 0}">-${it.stock_out}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(it.opname_adjustment) || 0}">${it.opname_adjustment}</td><td class="py-2.5 px-3 text-right font-finance font-bold" data-order="${Number(it.current_stock) || 0}">${it.current_stock}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold" data-order="${Number(it.asset_value) || 0}">${formatRupiah(it.asset_value)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -346,10 +351,12 @@ export async function renderReportsView(container) {
       detail.innerHTML = `
         <div class="bg-white rounded-2xl border border-[#E5DACB] p-4 flex flex-wrap gap-3 items-center justify-between text-xs">
           <div class="flex flex-wrap gap-2 items-center">
-            <select id="cogsCatFilter" class="px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
-              <option value="">Semua Kategori</option>
-              ${(store.categories || []).map((c) => `<option value="${c.id}" ${String(repState.categoryId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-            </select>
+            <div class="w-52">
+              <select id="cogsCatFilter" class="w-full px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
+                <option value="">Semua Kategori</option>
+                ${(store.categories || []).map((c) => `<option value="${c.id}" ${String(repState.categoryId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+              </select>
+            </div>
             <input id="cogsSearchInput" type="text" value="${escapeHtml(repState.search)}" placeholder="Cari nama produk..." class="px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
           </div>
         </div>
@@ -361,12 +368,12 @@ export async function renderReportsView(container) {
         </div>
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[760px]">
+            <table id="repCogsTable" class="w-full text-left text-xs min-w-[760px]">
               <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
                 <th class="py-3 pl-5 pr-3">Nama Produk</th><th class="py-3 px-3">Kategori</th><th class="py-3 px-3 text-right">Qty Terjual</th><th class="py-3 px-3 text-right">HPP Satuan (Snapshot)</th><th class="py-3 px-3 text-right">Total HPP</th><th class="py-3 px-3 text-right">Total Penjualan</th><th class="py-3 px-3 text-right">Laba Kotor</th><th class="py-3 pl-3 pr-5 text-right">Margin</th>
               </tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
-                ${(d.items || []).map((r) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(r.product_name)}</td><td class="py-2.5 px-3">${escapeHtml(r.category_name)}</td><td class="py-2.5 px-3 text-right font-finance">${r.qty_sold}</td><td class="py-2.5 px-3 text-right font-finance">${formatRupiah(r.unit_hpp_snapshot)}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]">${formatRupiah(r.total_hpp)}</td><td class="py-2.5 px-3 text-right font-finance font-bold">${formatRupiah(r.total_sales)}</td><td class="py-2.5 px-3 text-right font-finance font-bold text-[#15803D]">${formatRupiah(r.gross_profit)}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold text-[#B87A3D]">${r.gross_margin_pct}%</td></tr>`).join('')}
+                ${(d.items || []).map((r) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(r.product_name)}</td><td class="py-2.5 px-3">${escapeHtml(r.category_name)}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(r.qty_sold) || 0}">${r.qty_sold}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(r.unit_hpp_snapshot) || 0}">${formatRupiah(r.unit_hpp_snapshot)}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]" data-order="${Number(r.total_hpp) || 0}">${formatRupiah(r.total_hpp)}</td><td class="py-2.5 px-3 text-right font-finance font-bold" data-order="${Number(r.total_sales) || 0}">${formatRupiah(r.total_sales)}</td><td class="py-2.5 px-3 text-right font-finance font-bold text-[#15803D]" data-order="${Number(r.gross_profit) || 0}">${formatRupiah(r.gross_profit)}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold text-[#B87A3D]" data-order="${Number(r.gross_margin_pct) || 0}">${r.gross_margin_pct}%</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -380,6 +387,9 @@ export async function renderReportsView(container) {
         renderReportsView(container);
       });
     }
+
+    refreshIcons();
+    enhanceContainerUI(detail);
   } catch (err) {
     detail.innerHTML = `<div class="bg-white rounded-2xl border border-[#E5DACB] p-8 text-center text-xs text-[#B91C1C]">${escapeHtml(err.message)}</div>`;
   }

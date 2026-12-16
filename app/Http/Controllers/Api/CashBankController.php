@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\CashBankAccount;
 use App\Models\CashBankTransaction;
 use App\Models\ChartOfAccount;
+use App\Models\Purchase;
+use App\Models\User;
 use App\Services\CashBankService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,6 +82,31 @@ class CashBankController extends Controller
         ]);
     }
 
+    public function destroyAccount(CashBankAccount $account): JsonResponse
+    {
+        if ($account->account_type === 'cash_drawer') {
+            return response()->json(['message' => 'Akun utama Laci Kasir (1101) tidak dapat dihapus.'], 422);
+        }
+
+        if ($account->paymentMethods()->exists()) {
+            return response()->json(['message' => 'Akun masih tertaut pada Metode Bayar aktif.'], 422);
+        }
+
+        $hasTrx = CashBankTransaction::where('from_account_id', $account->id)
+            ->orWhere('to_account_id', $account->id)
+            ->exists();
+        $hasPurchases = Purchase::where('cash_bank_account_id', $account->id)->exists();
+
+        if ($hasTrx || $hasPurchases) {
+            return response()->json(['message' => 'Akun sudah memiliki riwayat transaksi dan tidak dapat dihapus. Silakan nonaktifkan melalui Edit.'], 422);
+        }
+
+        $name = $account->name;
+        $account->delete();
+
+        return response()->json(['message' => "Akun {$name} berhasil dihapus."]);
+    }
+
     public function transfer(Request $request, CashBankService $service): JsonResponse
     {
         $validated = $request->validate([
@@ -115,5 +142,50 @@ class CashBankController extends Controller
             'message' => "Transaksi kas non-kasir {$trx->trx_no} berhasil disimpan.",
             'transaction' => $trx,
         ], 201);
+    }
+
+    public function updateTransaction(Request $request, CashBankTransaction $transaction, CashBankService $service): JsonResponse
+    {
+        if ($transaction->type !== 'transfer' && ! $request->user()->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)) {
+            return response()->json(['message' => '403 Forbidden: Hanya Owner atau Superadmin yang dapat mengubah transaksi non-kasir.'], 403);
+        }
+
+        if ($transaction->type === 'transfer') {
+            $validated = $request->validate([
+                'from_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+                'to_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+                'amount' => ['required', 'numeric', 'gt:0'],
+                'trx_date' => ['nullable', 'date'],
+                'description' => ['nullable', 'string', 'max:500'],
+            ]);
+        } else {
+            $validated = $request->validate([
+                'type' => ['required', 'in:cash_in,cash_out'],
+                'account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+                'coa_id' => ['required', 'integer', 'exists:chart_of_accounts,id'],
+                'amount' => ['required', 'numeric', 'gt:0'],
+                'trx_date' => ['nullable', 'date'],
+                'description' => ['required', 'string', 'max:500'],
+            ]);
+        }
+
+        $updated = $service->updateTransaction($transaction, $validated);
+
+        return response()->json([
+            'message' => "Transaksi {$updated->trx_no} berhasil diperbarui.",
+            'transaction' => $updated,
+        ]);
+    }
+
+    public function destroyTransaction(Request $request, CashBankTransaction $transaction, CashBankService $service): JsonResponse
+    {
+        if ($transaction->type !== 'transfer' && ! $request->user()->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)) {
+            return response()->json(['message' => '403 Forbidden: Hanya Owner atau Superadmin yang dapat menghapus transaksi non-kasir.'], 403);
+        }
+
+        $trxNo = $transaction->trx_no;
+        $service->deleteTransaction($transaction);
+
+        return response()->json(['message' => "Transaksi {$trxNo} berhasil dihapus dan saldo akun telah disesuaikan."]);
     }
 }

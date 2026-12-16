@@ -169,6 +169,40 @@ class SettingController extends Controller
         ]);
     }
 
+    public function usersDestroy(Request $request, User $user): JsonResponse
+    {
+        $actor = $request->user();
+        if ($actor->id === $user->id) {
+            return response()->json(['message' => 'Tidak dapat menghapus akun yang sedang digunakan.'], 422);
+        }
+
+        if ($actor->role !== User::ROLE_SUPERADMIN && in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER], true)) {
+            return response()->json(['message' => 'Owner tidak dapat menghapus akun Superadmin atau Owner lain.'], 403);
+        }
+
+        $hasHistory = Shift::where('user_id', $user->id)->exists()
+            || Sale::where('user_id', $user->id)->exists()
+            || Purchase::where('user_id', $user->id)->exists()
+            || CashBankTransaction::where('user_id', $user->id)->exists()
+            || WarehouseMovement::where('user_id', $user->id)->exists()
+            || StockOpname::where('user_id', $user->id)->exists();
+
+        if ($hasHistory) {
+            return response()->json([
+                'message' => 'Pengguna sudah memiliki riwayat transaksi/shift dan tidak dapat dihapus. Nonaktifkan akun melalui Edit.',
+            ], 422);
+        }
+
+        $name = $user->name;
+        $userId = $user->id;
+        $user->tokens()->delete();
+        $user->delete();
+
+        $this->auditLog->record($actor, 'delete_user', 'user', $userId, ['name' => $name], null);
+
+        return response()->json(['message' => "Pengguna {$name} berhasil dihapus."]);
+    }
+
     public function updateVoidPin(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();

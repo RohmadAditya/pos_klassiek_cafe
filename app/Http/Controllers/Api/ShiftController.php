@@ -118,6 +118,45 @@ class ShiftController extends Controller
         ]);
     }
 
+    public function update(Request $request, Shift $shift, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $shift->update([
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return response()->json([
+            'message' => "Catatan Shift {$shift->shift_code} diperbarui.",
+            'shift' => $this->formatShift($shift->fresh('user'), $pos),
+        ]);
+    }
+
+    public function destroy(Request $request, Shift $shift): JsonResponse
+    {
+        if (! $request->user()->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)) {
+            return response()->json(['message' => '403 Forbidden: Hanya Owner atau Superadmin yang dapat menghapus sesi shift.'], 403);
+        }
+
+        if ($shift->status === 'open') {
+            return response()->json(['message' => 'Shift yang masih aktif tidak dapat dihapus. Tutup shift terlebih dahulu.'], 422);
+        }
+
+        if ($shift->sales()->exists() || $shift->purchases()->exists()) {
+            return response()->json(['message' => 'Shift sudah memiliki riwayat penjualan/pembelian dan tidak dapat dihapus.'], 422);
+        }
+
+        $code = $shift->shift_code;
+        \App\Models\LedgerEntry::where('source_type', 'shift_discrepancy')
+            ->where('source_id', $shift->id)
+            ->delete();
+        $shift->delete();
+
+        return response()->json(['message' => "Sesi Shift {$code} berhasil dihapus."]);
+    }
+
     private function formatShift(Shift $shift, PosTransactionService $pos): array
     {
         $cashSales = (float) Sale::where('shift_id', $shift->id)

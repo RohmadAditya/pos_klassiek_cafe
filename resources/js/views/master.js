@@ -1,62 +1,77 @@
 import { apiFetch } from '../api.js';
 import { precacheProductImages } from '../pwa/sync.js';
 import { canSeeHpp, hasRole, refreshIcons, store } from '../state.js';
-import { closeModal, openModal, showToast } from '../ui/shell.js';
+import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
+import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg } from '../utils/format.js';
 import { compressProductImage } from '../utils/image-compressor.js';
 
-const MASTER_TABS = [
-  { id: 'products', label: 'Makanan & Minuman' },
-  { id: 'categories', label: 'Kategori' },
-  { id: 'addons', label: 'Varian & Add-On' },
-  { id: 'raw_materials', label: 'Bahan Baku' },
-  { id: 'promos', label: 'Promo' },
-  { id: 'suppliers', label: 'Supplier' },
-  { id: 'payment_methods', label: 'Metode Bayar' },
-];
+const MASTER_META = {
+  products: {
+    title: 'Master Menu & Produk',
+    desc: 'Kelola katalog menu makanan & minuman, harga jual, HPP, kustomisasi varian, dan foto terkompresi (≤ 100 KB).',
+    addLabel: 'Tambah Produk',
+  },
+  categories: {
+    title: 'Master Kategori Menu',
+    desc: 'Kelola kategori produk, warna label badge, dan urutan tampilan di layar Kasir (POS).',
+    addLabel: 'Tambah Kategori',
+  },
+  addons: {
+    title: 'Master Varian & Add-On',
+    desc: 'Kelola pilihan ekstra topping, susu alternatif, serta harga HPP & harga jual tambahannya.',
+    addLabel: 'Tambah Add-On',
+  },
+  raw_materials: {
+    title: 'Master Bahan Baku',
+    desc: 'Kelola daftar bahan baku gudang, satuan ukur, batas stok minimum, dan harga beli terakhir.',
+    addLabel: 'Tambah Bahan Baku',
+  },
+  promos: {
+    title: 'Master Promo & Diskon',
+    desc: 'Kelola kode voucher promo persentase atau nominal potongan beserta periode berlaku.',
+    addLabel: 'Tambah Promo',
+  },
+  suppliers: {
+    title: 'Master Supplier',
+    desc: 'Kelola daftar pemasok bahan baku kafe beserta kontak dan kategori pasokannya.',
+    addLabel: 'Tambah Supplier',
+  },
+  payment_methods: {
+    title: 'Master Metode Bayar',
+    desc: 'Kelola kanal pembayaran Tunai & Non-Tunai (QRIS/EDC) serta rekening Kas/Bank tujuannya.',
+    addLabel: 'Tambah Metode Bayar',
+  },
+};
 
-export async function renderMasterView(container) {
-  const tab = store.masterTab || 'products';
+export async function renderMasterSectionView(container, section = 'products') {
+  const meta = MASTER_META[section] || MASTER_META.products;
   const showHpp = canSeeHpp();
   const isOwnerOrSuper = hasRole('superadmin', 'owner');
+  const reload = () => renderMasterSectionView(container, section);
 
+  cleanupContainerUI(container);
   container.innerHTML = `
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Data Master Operasional</h1>
-        <p class="text-xs text-[#6E5849]">Kelola katalog menu, foto terkompresi (≤ 100 KB), bahan baku, promo, supplier, metode bayar, dan varian add-on.</p>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">${escapeHtml(meta.title)}</h1>
+        <p class="text-xs text-[#6E5849]">${escapeHtml(meta.desc)}</p>
       </div>
       <button id="masterAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Tambah Data
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${escapeHtml(meta.addLabel)}
       </button>
     </section>
 
-    <div class="flex flex-wrap gap-2">
-      ${MASTER_TABS.map(
-        (t) => `
-        <button data-m-tab="${t.id}" class="master-tab-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
-          tab === t.id ? 'bg-[#3E2415] text-white' : 'bg-white border border-[#E5DACB] text-[#6E5849] hover:text-[#3E2415]'
-        }">${t.label}</button>`
-      ).join('')}
-    </div>
-
     <section id="masterTableBody" class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-      <div class="p-10 text-center text-xs text-[#6E5849]">Memuat data master...</div>
+      <div class="p-10 text-center text-xs text-[#6E5849]">Memuat data...</div>
     </section>
   `;
-
-  container.querySelectorAll('.master-tab-btn').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      store.masterTab = btn.dataset.mTab;
-      window.KlassiekApp.navigateTo(`master:${store.masterTab}`);
-    })
-  );
 
   const body = document.getElementById('masterTableBody');
   const addBtn = document.getElementById('masterAddBtn');
 
   try {
-    if (tab === 'products') {
+    if (section === 'products') {
       const [pResp, cResp] = await Promise.all([apiFetch('/api/master/products'), apiFetch('/api/master/categories')]);
       const products = pResp.products || [];
       const categories = cResp.categories || [];
@@ -68,7 +83,7 @@ export async function renderMasterView(container) {
 
       body.innerHTML = `
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[760px]">
+          <table id="masterProductsTable" class="w-full text-left border-collapse min-w-[760px]">
             <thead>
               <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
                 <th class="py-3 pl-5 pr-3">Produk</th>
@@ -78,7 +93,7 @@ export async function renderMasterView(container) {
                 <th class="py-3 px-3 text-right">Harga Jual</th>
                 ${showHpp ? '<th class="py-3 px-3 text-right">Margin Kotor</th>' : ''}
                 <th class="py-3 px-3">Status</th>
-                <th class="py-3 pl-3 pr-5 text-right">Aksi</th>
+                <th class="py-3 pl-3 pr-5 text-right">Action</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
@@ -98,11 +113,11 @@ export async function renderMasterView(container) {
                     </td>
                     <td class="py-3 px-3 font-finance text-[#6E5849]">${escapeHtml(p.sku)}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
-                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]">${formatRupiah(p.hpp_price)}</td>` : ''}
-                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(p.price)}</td>
+                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(p.hpp_price) || 0}">${formatRupiah(p.hpp_price)}</td>` : ''}
+                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(p.price) || 0}">${formatRupiah(p.price)}</td>
                     ${
                       showHpp
-                        ? `<td class="py-3 px-3 text-right font-finance font-bold text-[#15803D]">${formatRupiah(p.gross_margin)} <span class="text-[10.5px]">(${p.gross_margin_pct}%)</span></td>`
+                        ? `<td class="py-3 px-3 text-right font-finance font-bold text-[#15803D]" data-order="${Number(p.gross_margin) || 0}">${formatRupiah(p.gross_margin)} <span class="text-[10.5px]">(${p.gross_margin_pct}%)</span></td>`
                         : ''
                     }
                     <td class="py-3 px-3">
@@ -110,11 +125,15 @@ export async function renderMasterView(container) {
                         ${p.is_available ? 'Tersedia' : 'Habis'}
                       </span>
                     </td>
-                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                      <button data-edit-prod="${p.id}" class="m-edit-prod p-1.5 rounded-lg text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                      <button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                      </button>
                       ${
                         isOwnerOrSuper
-                          ? `<button data-del-prod="${p.id}" class="m-del-prod p-1.5 rounded-lg text-[#6E5849] hover:text-[#B91C1C] hover:bg-[#FEE2E2]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                          ? `<button data-del-prod="${p.id}" title="Hapus Produk" class="m-del-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                             </button>`
                           : ''
                       }
                     </td>
@@ -125,291 +144,344 @@ export async function renderMasterView(container) {
           </table>
         </div>`;
 
-      addBtn?.addEventListener('click', () => openProductModal(null, categories, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit-prod').forEach((b) =>
-        b.addEventListener('click', () => {
-          const item = products.find((x) => String(x.id) === String(b.dataset.editProd));
-          if (item) openProductModal(item, categories, () => renderMasterView(container));
-        })
-      );
-      body.querySelectorAll('.m-del-prod').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/products/${b.dataset.delProd}`, { method: 'DELETE' });
-            showToast('Produk dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'categories') {
+      addBtn?.addEventListener('click', () => openProductModal(null, categories, reload));
+      document.getElementById('masterProductsTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit-prod');
+        if (editBtn) {
+          const item = products.find((x) => String(x.id) === String(editBtn.dataset.editProd));
+          if (item) openProductModal(item, categories, reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del-prod');
+        if (delBtn) {
+          const item = products.find((x) => String(x.id) === String(delBtn.dataset.delProd));
+          openConfirmDeleteModal({
+            title: 'Hapus Produk',
+            message: `Yakin ingin menghapus produk "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/products/${delBtn.dataset.delProd}`, { method: 'DELETE' });
+              showToast('Produk dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'categories') {
       const resp = await apiFetch('/api/master/categories');
       const items = resp.categories || [];
       if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Nama Kategori</th><th class="py-3 px-3">Warna Label</th><th class="py-3 px-3">Urutan</th><th class="py-3 px-3">Produk Aktif</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (c) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(c.name)}</td>
-                  <td class="py-3 px-3"><span class="inline-flex items-center gap-1.5 font-finance"><span class="w-4 h-4 rounded-md border border-[#E5DACB]" style="background:${escapeHtml(c.badge_color)}"></span>${escapeHtml(c.badge_color)}</span></td>
-                  <td class="py-3 px-3 font-finance">${c.sort_order}</td>
-                  <td class="py-3 px-3 font-finance">${c.products_count ?? 0}</td>
-                  <td class="py-3 pl-3 pr-5 text-right">${
-                    isOwnerOrSuper
-                      ? `<button data-edit="${c.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                         <button data-del="${c.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
-                      : '-'
-                  }</td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openCategoryModal(null, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openCategoryModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/categories/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Kategori dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'addons') {
+        <div class="overflow-x-auto">
+          <table id="masterCategoriesTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Nama Kategori</th><th class="py-3 px-3">Warna Label</th><th class="py-3 px-3">Urutan</th><th class="py-3 px-3">Produk Aktif</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (c) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(c.name)}</td>
+                    <td class="py-3 px-3"><span class="inline-flex items-center gap-1.5 font-finance"><span class="w-4 h-4 rounded-md border border-[#E5DACB]" style="background:${escapeHtml(c.badge_color)}"></span>${escapeHtml(c.badge_color)}</span></td>
+                    <td class="py-3 px-3 font-finance" data-order="${Number(c.sort_order) || 0}">${c.sort_order}</td>
+                    <td class="py-3 px-3 font-finance" data-order="${Number(c.products_count) || 0}">${c.products_count ?? 0}</td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
+                      isOwnerOrSuper
+                        ? `<button data-edit="${c.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                           <button data-del="${c.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                        : '<span class="text-[#6E5849]">-</span>'
+                    }</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openCategoryModal(null, reload));
+      document.getElementById('masterCategoriesTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openCategoryModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Kategori',
+            message: `Yakin ingin menghapus kategori "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/categories/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Kategori dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'addons') {
       const resp = await apiFetch('/api/master/addons');
       const items = resp.addons || [];
       if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Nama Varian / Add-On</th>
-            ${showHpp ? '<th class="py-3 px-3 text-right">HPP Tambahan</th>' : ''}
-            <th class="py-3 px-3 text-right">Harga Jual Tambahan</th>
-            <th class="py-3 px-3">Status</th>
-            <th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (a) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(a.name)}</td>
-                  ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]">${formatRupiah(a.hpp_price)}</td>` : ''}
-                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(a.sell_price)}</td>
-                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${a.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${a.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
-                  <td class="py-3 pl-3 pr-5 text-right">${
-                    isOwnerOrSuper
-                      ? `<button data-edit="${a.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                         <button data-del="${a.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
-                      : '-'
-                  }</td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openAddonModal(null, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openAddonModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/addons/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Add-On dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'raw_materials') {
+        <div class="overflow-x-auto">
+          <table id="masterAddonsTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Nama Varian / Add-On</th>
+              ${showHpp ? '<th class="py-3 px-3 text-right">HPP Tambahan</th>' : ''}
+              <th class="py-3 px-3 text-right">Harga Jual Tambahan</th>
+              <th class="py-3 px-3">Status</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (a) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(a.name)}</td>
+                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(a.hpp_price) || 0}">${formatRupiah(a.hpp_price)}</td>` : ''}
+                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(a.sell_price) || 0}">${formatRupiah(a.sell_price)}</td>
+                    <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${a.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${a.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
+                      isOwnerOrSuper
+                        ? `<button data-edit="${a.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                           <button data-del="${a.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                        : '<span class="text-[#6E5849]">-</span>'
+                    }</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openAddonModal(null, reload));
+      document.getElementById('masterAddonsTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openAddonModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Add-On',
+            message: `Yakin ingin menghapus add-on "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/addons/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Add-On dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'raw_materials') {
       const resp = await apiFetch('/api/master/raw-materials');
       const items = resp.raw_materials || [];
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Bahan</th><th class="py-3 px-3">Satuan</th><th class="py-3 px-3 text-right">Stok</th><th class="py-3 px-3 text-right">Min Stok</th><th class="py-3 px-3 text-right">Harga Beli Terakhir</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (r) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-finance font-bold">${escapeHtml(r.code)}</td>
-                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(r.name)}</td>
-                  <td class="py-3 px-3">${escapeHtml(r.unit)}</td>
-                  <td class="py-3 px-3 text-right font-finance font-bold">${r.current_stock}</td>
-                  <td class="py-3 px-3 text-right font-finance">${r.min_stock}</td>
-                  <td class="py-3 px-3 text-right font-finance">${formatRupiah(r.last_buy_price)}</td>
-                  <td class="py-3 pl-3 pr-5 text-right">
-                    <button data-edit="${r.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                    <button data-del="${r.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                  </td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openRawMaterialModal(null, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openRawMaterialModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/raw-materials/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Bahan baku dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'promos') {
+        <div class="overflow-x-auto">
+          <table id="masterRawMaterialsTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Bahan</th><th class="py-3 px-3">Satuan</th><th class="py-3 px-3 text-right">Stok</th><th class="py-3 px-3 text-right">Min Stok</th><th class="py-3 px-3 text-right">Harga Beli Terakhir</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (r) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-finance font-bold">${escapeHtml(r.code)}</td>
+                    <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(r.name)}</td>
+                    <td class="py-3 px-3">${escapeHtml(r.unit)}</td>
+                    <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(r.current_stock) || 0}">${r.current_stock}</td>
+                    <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.min_stock) || 0}">${r.min_stock}</td>
+                    <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.last_buy_price) || 0}">${formatRupiah(r.last_buy_price)}</td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                      <button data-edit="${r.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                      <button data-del="${r.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
+                    </td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openRawMaterialModal(null, reload));
+      document.getElementById('masterRawMaterialsTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openRawMaterialModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Bahan Baku',
+            message: `Yakin ingin menghapus bahan baku "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/raw-materials/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Bahan baku dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'promos') {
       const resp = await apiFetch('/api/master/promos');
       const items = resp.promos || [];
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Promo</th><th class="py-3 px-3">Potongan</th><th class="py-3 px-3 text-right">Min Belanja</th><th class="py-3 px-3">Periode</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (p) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#B87A3D]">${escapeHtml(p.code)}</td>
-                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(p.name)}</td>
-                  <td class="py-3 px-3 font-finance font-bold">${p.discount_type === 'percentage' ? p.discount_value + '%' : formatRupiah(p.discount_value)}</td>
-                  <td class="py-3 px-3 text-right font-finance">${formatRupiah(p.min_purchase)}</td>
-                  <td class="py-3 px-3 text-[11px] text-[#6E5849]">${p.valid_from ? formatDateOnly(p.valid_from) : '-'} s/d ${p.valid_until ? formatDateOnly(p.valid_until) : '-'}</td>
-                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${p.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
-                  <td class="py-3 pl-3 pr-5 text-right">
-                    <button data-edit="${p.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                    <button data-del="${p.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                  </td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openPromoModal(null, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openPromoModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/promos/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Promo dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'suppliers') {
+        <div class="overflow-x-auto">
+          <table id="masterPromosTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Promo</th><th class="py-3 px-3">Potongan</th><th class="py-3 px-3 text-right">Min Belanja</th><th class="py-3 px-3">Periode</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (p) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#B87A3D]">${escapeHtml(p.code)}</td>
+                    <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(p.name)}</td>
+                    <td class="py-3 px-3 font-finance font-bold" data-order="${Number(p.discount_value) || 0}">${p.discount_type === 'percentage' ? p.discount_value + '%' : formatRupiah(p.discount_value)}</td>
+                    <td class="py-3 px-3 text-right font-finance" data-order="${Number(p.min_purchase) || 0}">${formatRupiah(p.min_purchase)}</td>
+                    <td class="py-3 px-3 text-[11px] text-[#6E5849]">${p.valid_from ? formatDateOnly(p.valid_from) : '-'} s/d ${p.valid_until ? formatDateOnly(p.valid_until) : '-'}</td>
+                    <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${p.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                      <button data-edit="${p.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                      <button data-del="${p.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
+                    </td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openPromoModal(null, reload));
+      document.getElementById('masterPromosTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openPromoModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Promo',
+            message: `Yakin ingin menghapus promo "${item?.name || ''}" (${item?.code || ''})?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/promos/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Promo dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'suppliers') {
       const resp = await apiFetch('/api/master/suppliers');
       const items = resp.suppliers || [];
       if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Nama Supplier</th><th class="py-3 px-3">Telepon</th><th class="py-3 px-3">Kategori Pasokan</th><th class="py-3 px-3">Alamat</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (s) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(s.name)}</td>
-                  <td class="py-3 px-3 font-finance">${escapeHtml(s.phone || '-')}</td>
-                  <td class="py-3 px-3">${escapeHtml(s.supply_category || '-')}</td>
-                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.address || '-')}</td>
-                  <td class="py-3 pl-3 pr-5 text-right">${
-                    isOwnerOrSuper
-                      ? `<button data-edit="${s.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                         <button data-del="${s.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
-                      : '-'
-                  }</td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openSupplierModal(null, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openSupplierModal(items.find((x) => String(x.id) === b.dataset.edit), () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/suppliers/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Supplier dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
-    } else if (tab === 'payment_methods') {
+        <div class="overflow-x-auto">
+          <table id="masterSuppliersTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Nama Supplier</th><th class="py-3 px-3">Telepon</th><th class="py-3 px-3">Kategori Pasokan</th><th class="py-3 px-3">Alamat</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (s) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(s.name)}</td>
+                    <td class="py-3 px-3 font-finance">${escapeHtml(s.phone || '-')}</td>
+                    <td class="py-3 px-3">${escapeHtml(s.supply_category || '-')}</td>
+                    <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.address || '-')}</td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
+                      isOwnerOrSuper
+                        ? `<button data-edit="${s.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                           <button data-del="${s.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                        : '<span class="text-[#6E5849]">-</span>'
+                    }</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openSupplierModal(null, reload));
+      document.getElementById('masterSuppliersTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openSupplierModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Supplier',
+            message: `Yakin ingin menghapus supplier "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/suppliers/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Supplier dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
+    } else if (section === 'payment_methods') {
       const resp = await apiFetch('/api/master/payment-methods');
       const items = resp.payment_methods || [];
       const accounts = resp.cash_bank_accounts || [];
       if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
-        <table class="w-full text-left border-collapse">
-          <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-            <th class="py-3 pl-5 pr-3">Nama Metode Bayar</th><th class="py-3 px-3">Tipe Arus Kas</th><th class="py-3 px-3">Akun Kas / Bank Tujuan</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Aksi</th>
-          </tr></thead>
-          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${items
-              .map(
-                (pm) => `<tr class="hover:bg-[#FAF6F0]">
-                  <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(pm.name)}</td>
-                  <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Rekening/EDC'}</td>
-                  <td class="py-3 px-3 font-semibold text-[#B87A3D]">${escapeHtml(pm.cash_bank_account?.name || '-')}</td>
-                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${pm.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${pm.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
-                  <td class="py-3 pl-3 pr-5 text-right">${
-                    isOwnerOrSuper
-                      ? `<button data-edit="${pm.id}" class="m-edit p-1.5 rounded-lg hover:bg-[#F3ECE1]"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
-                         <button data-del="${pm.id}" class="m-del p-1.5 rounded-lg hover:bg-[#FEE2E2] text-[#B91C1C]"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
-                      : '-'
-                  }</td>
-                </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`;
-      addBtn?.addEventListener('click', () => openPaymentMethodModal(null, accounts, () => renderMasterView(container)));
-      body.querySelectorAll('.m-edit').forEach((b) =>
-        b.addEventListener('click', () => openPaymentMethodModal(items.find((x) => String(x.id) === b.dataset.edit), accounts, () => renderMasterView(container)))
-      );
-      body.querySelectorAll('.m-del').forEach((b) =>
-        b.addEventListener('click', async () => {
-          try {
-            await apiFetch(`/api/master/payment-methods/${b.dataset.del}`, { method: 'DELETE' });
-            showToast('Metode bayar dihapus.', 'success');
-            renderMasterView(container);
-          } catch (err) {
-            showToast(err.message, 'error');
-          }
-        })
-      );
+        <div class="overflow-x-auto">
+          <table id="masterPaymentMethodsTable" class="w-full text-left border-collapse">
+            <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Nama Metode Bayar</th><th class="py-3 px-3">Tipe Arus Kas</th><th class="py-3 px-3">Akun Kas / Bank Tujuan</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+              ${items
+                .map(
+                  (pm) => `<tr class="hover:bg-[#FAF6F0]">
+                    <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(pm.name)}</td>
+                    <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Rekening/EDC'}</td>
+                    <td class="py-3 px-3 font-semibold text-[#B87A3D]">${escapeHtml(pm.cash_bank_account?.name || '-')}</td>
+                    <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${pm.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${pm.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
+                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
+                      isOwnerOrSuper
+                        ? `<button data-edit="${pm.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                           <button data-del="${pm.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                        : '<span class="text-[#6E5849]">-</span>'
+                    }</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      addBtn?.addEventListener('click', () => openPaymentMethodModal(null, accounts, reload));
+      document.getElementById('masterPaymentMethodsTable')?.addEventListener('click', (e) => {
+        const editBtn = e.target.closest('.m-edit');
+        if (editBtn) {
+          openPaymentMethodModal(items.find((x) => String(x.id) === editBtn.dataset.edit), accounts, reload);
+          return;
+        }
+        const delBtn = e.target.closest('.m-del');
+        if (delBtn) {
+          const item = items.find((x) => String(x.id) === delBtn.dataset.del);
+          openConfirmDeleteModal({
+            title: 'Hapus Metode Bayar',
+            message: `Yakin ingin menghapus metode bayar "${item?.name || ''}"?`,
+            onConfirm: async () => {
+              await apiFetch(`/api/master/payment-methods/${delBtn.dataset.del}`, { method: 'DELETE' });
+              showToast('Metode bayar dihapus.', 'success');
+              reload();
+            },
+          });
+        }
+      });
     }
   } catch (err) {
     body.innerHTML = `<div class="p-8 text-center text-xs text-[#B91C1C]">${escapeHtml(err.message)}</div>`;
   }
 
   refreshIcons();
+  initDataTables(body);
 }
 
 function openProductModal(product, categories, onDone) {

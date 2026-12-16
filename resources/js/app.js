@@ -8,6 +8,7 @@ import {
   startSyncMonitor,
 } from './pwa/sync.js';
 import { destroyAllCharts, hasRole, refreshIcons, store } from './state.js';
+import { cleanupContainerUI } from './ui/plugins.js';
 import {
   closeAllDropdowns,
   closeDrawer,
@@ -24,17 +25,26 @@ import {
   toggleMobileSidebar,
   updateTopbarStatus,
 } from './ui/shell.js';
-import { renderCashBankView } from './views/cashbank.js';
+import {
+  renderCashBankAccountsView,
+  renderCashBankNonCashierView,
+  renderCashBankTransfersView,
+} from './views/cashbank.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { renderHistoryView } from './views/history.js';
 import { renderLoginView } from './views/login.js';
-import { renderMasterView } from './views/master.js';
+import { renderMasterSectionView } from './views/master.js';
 import { renderPosView } from './views/pos.js';
 import { renderPurchasesView } from './views/purchases.js';
 import { renderReportsView } from './views/reports.js';
-import { renderActivityLogView, renderSettingsView } from './views/settings.js';
+import { renderActivityLogView, renderSettingsView, renderUsersView } from './views/settings.js';
 import { renderShiftView } from './views/shift.js';
-import { renderWarehouseView } from './views/warehouse.js';
+import {
+  renderWarehouseMovementsView,
+  renderWarehouseOpnameView,
+  renderWarehouseStockOutView,
+  renderWarehouseStockView,
+} from './views/warehouse.js';
 
 function defaultViewForUser(user) {
   if (!user) return 'login';
@@ -46,12 +56,31 @@ function isViewAllowed(view) {
   if (!store.user) return false;
   const role = store.user.role;
   if (role === 'kasir') {
-    return ['pos', 'history', 'shift', 'warehouse'].includes(view);
+    return ['pos', 'history', 'shift', 'warehouse', 'warehouse-stock-out'].includes(view);
   }
   if (role === 'spv') {
-    return !['settings', 'activity-log'].includes(view);
+    return !['settings', 'users', 'activity-log', 'cashbank-non-cashier'].includes(view);
   }
   return true;
+}
+
+function normalizeTargetView(target) {
+  if (!target || target === 'default') return defaultViewForUser(store.user);
+  if (target === 'master') return 'master-products';
+  if (target.startsWith('master:')) {
+    const sec = target.split(':')[1] || 'products';
+    const map = {
+      categories: 'master-categories',
+      products: 'master-products',
+      raw_materials: 'master-raw-materials',
+      promos: 'master-promos',
+      suppliers: 'master-suppliers',
+      payment_methods: 'master-payment-methods',
+      addons: 'master-addons',
+    };
+    return map[sec] || 'master-products';
+  }
+  return target;
 }
 
 function navigateTo(target) {
@@ -60,13 +89,7 @@ function navigateTo(target) {
     return;
   }
 
-  let view = target;
-  if (target === 'default') {
-    view = defaultViewForUser(store.user);
-  } else if (target.startsWith('master:')) {
-    store.masterTab = target.split(':')[1] || 'products';
-    view = 'master';
-  }
+  let view = normalizeTargetView(target);
 
   if (!isViewAllowed(view)) {
     showToast('403 Forbidden: Peran Anda tidak memiliki akses ke modul ini.', 'error');
@@ -85,6 +108,7 @@ function renderCurrentView() {
   destroyAllCharts();
   const main = document.getElementById('mainContent');
   if (!main) return;
+  cleanupContainerUI(main);
   main.scrollTop = 0;
 
   switch (store.activeView) {
@@ -104,16 +128,52 @@ function renderCurrentView() {
       renderPurchasesView(main);
       break;
     case 'warehouse':
-      renderWarehouseView(main);
+      renderWarehouseStockView(main);
+      break;
+    case 'warehouse-stock-out':
+      renderWarehouseStockOutView(main);
+      break;
+    case 'warehouse-opname':
+      renderWarehouseOpnameView(main);
+      break;
+    case 'warehouse-movements':
+      renderWarehouseMovementsView(main);
       break;
     case 'cashbank':
-      renderCashBankView(main);
+      renderCashBankAccountsView(main);
       break;
-    case 'master':
-      renderMasterView(main);
+    case 'cashbank-transfers':
+      renderCashBankTransfersView(main);
+      break;
+    case 'cashbank-non-cashier':
+      renderCashBankNonCashierView(main);
+      break;
+    case 'master-categories':
+      renderMasterSectionView(main, 'categories');
+      break;
+    case 'master-products':
+      renderMasterSectionView(main, 'products');
+      break;
+    case 'master-raw-materials':
+      renderMasterSectionView(main, 'raw_materials');
+      break;
+    case 'master-promos':
+      renderMasterSectionView(main, 'promos');
+      break;
+    case 'master-suppliers':
+      renderMasterSectionView(main, 'suppliers');
+      break;
+    case 'master-payment-methods':
+      renderMasterSectionView(main, 'payment_methods');
+      break;
+    case 'master-addons':
+      renderMasterSectionView(main, 'addons');
       break;
     case 'reports':
       renderReportsView(main);
+      break;
+    case 'users':
+      renderUsersView(main);
       break;
     case 'settings':
       renderSettingsView(main);

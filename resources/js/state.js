@@ -142,11 +142,7 @@ export const store = {
   lastSyncedAt: null,
 
   activeView: 'dashboard',
-  masterTab: 'products',
   reportType: 'grid',
-  warehouseTab: 'overview',
-  cashBankTab: 'accounts',
-  settingsTab: 'cafe',
 
   sidebarCollapsed: false,
   sidebarGroups: {

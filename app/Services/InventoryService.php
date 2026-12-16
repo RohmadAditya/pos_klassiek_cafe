@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CashBankAccount;
+use App\Models\LedgerEntry;
 use App\Models\Purchase;
 use App\Models\RawMaterial;
 use App\Models\Shift;
@@ -400,6 +401,265 @@ class InventoryService
             );
 
             return $locked->fresh(['items.rawMaterial', 'user', 'approvedByUser']);
+        });
+    }
+
+    public function updatePurchase(Purchase $purchase, User $user, array $data): Purchase
+    {
+        return DB::transaction(function () use ($purchase, $user, $data) {
+            $locked = Purchase::lockForUpdate()->with(['items', 'shift', 'cashBankAccount'])->findOrFail($purchase->id);
+            if ($locked->status === 'void') {
+                throw ValidationException::withMessages(['purchase' => ['Nota berstatus VOID tidak dapat diubah.']]);
+            }
+
+            if ($locked->expense_type === 'raw_material_stock') {
+                foreach ($locked->items as $oldItem) {
+                    $material = RawMaterial::lockForUpdate()->findOrFail($oldItem->raw_material_id);
+                    $material->update(['current_stock' => round((float) $material->current_stock - (float) $oldItem->qty, 3)]);
+                }
+                WarehouseMovement::where('reference_type', 'purchase')
+                    ->where('reference_id', $locked->id)
+                    ->delete();
+                $locked->items()->delete();
+            }
+
+            $oldAccount = $locked->cash_bank_account_id
+                ? CashBankAccount::lockForUpdate()->findOrFail($locked->cash_bank_account_id)
+                : CashBankAccount::lockForUpdate()->where('account_type', 'cash_drawer')->firstOrFail();
+            $oldAccount->current_balance = round((float) $oldAccount->current_balance + (float) $locked->total_amount, 2);
+            $oldAccount->save();
+
+            if ($locked->funding_source === 'cash_drawer' && $locked->shift && $locked->shift->status === 'open') {
+                $locked->shift->expected_cash = round((float) $locked->shift->expected_cash + (float) $locked->total_amount, 2);
+                $locked->shift->save();
+            }
+
+            LedgerEntry::where('source_type', 'purchase')
+                ->where('source_id', $locked->id)
+                ->delete();
+
+            $expenseType = $data['expense_type'] ?? $locked->expense_type;
+            $fundingSource = $data['funding_source'] ?? $locked->funding_source;
+            $purchaseDate = isset($data['purchase_date']) ? Carbon::parse($data['purchase_date']) : $locked->purchase_date;
+
+            $activeShift = null;
+            if ($fundingSource === 'cash_drawer') {
+                $activeShift = ($locked->shift && $locked->shift->status === 'open')
+                    ? $locked->shift
+                    : Shift::lockForUpdate()->where('status', 'open')->latest('opened_at')->first();
+                $sourceAccount = CashBankAccount::lockForUpdate()
+                    ->where('account_type', 'cash_drawer')
+                    ->where('is_active', true)
+                    ->firstOrFail();
+            } else {
+                $accountId = $data['cash_bank_account_id'] ?? $locked->cash_bank_account_id;
+                $sourceAccount = $accountId
+                    ? CashBankAccount::lockForUpdate()->findOrFail($accountId)
+                    : CashBankAccount::lockForUpdate()->whereIn('account_type', ['central_cash', 'bank_account'])->firstOrFail();
+            }
+
+            $preparedItems = [];
+            $totalAmount = 0.0;
+
+            if ($expenseType === 'raw_material_stock') {
+                $items = $data['items'] ?? [];
+                if (empty($items)) {
+                    throw ValidationException::withMessages(['items' => ['Daftar bahan baku pembelian wajib diisi.']]);
+                }
+                foreach ($items as $item) {
+                    $qty = round((float) $item['qty'], 3);
+                    $unitCost = round((float) $item['unit_cost'], 2);
+                    if ($qty <= 0 || $unitCost < 0) {
+                        throw ValidationException::withMessages(['items' => ['Kuantitas dan harga beli harus valid.']]);
+                    }
+                    $subtotal = round($qty * $unitCost, 2);
+                    $totalAmount += $subtotal;
+                    $preparedItems[] = [
+                        'raw_material_id' => $item['raw_material_id'],
+                        'qty' => $qty,
+                        'unit_cost' => $unitCost,
+                        'subtotal' => $subtotal,
+                    ];
+                }
+            } else {
+                $totalAmount = round((float) ($data['total_amount'] ?? 0), 2);
+                if ($totalAmount <= 0) {
+                    throw ValidationException::withMessages(['total_amount' => ['Nominal pengeluaran operasional harus lebih dari 0.']]);
+                }
+            }
+
+            $locked->update([
+                'purchase_date' => $purchaseDate,
+                'supplier_id' => $data['supplier_id'] ?? null,
+                'shift_id' => $activeShift?->id,
+                'cash_bank_account_id' => $sourceAccount->id,
+                'expense_type' => $expenseType,
+                'expense_notes' => $data['expense_notes'] ?? null,
+                'funding_source' => $fundingSource,
+                'total_amount' => $totalAmount,
+            ]);
+
+            if ($expenseType === 'raw_material_stock') {
+                foreach ($preparedItems as $item) {
+                    $locked->items()->create($item);
+
+                    $material = RawMaterial::lockForUpdate()->findOrFail($item['raw_material_id']);
+                    $before = (float) $material->current_stock;
+                    $after = round($before + $item['qty'], 3);
+
+                    $material->update([
+                        'current_stock' => $after,
+                        'last_buy_price' => $item['unit_cost'],
+                    ]);
+
+                    WarehouseMovement::create([
+                        'raw_material_id' => $material->id,
+                        'user_id' => $user->id,
+                        'type' => 'stock_in',
+                        'reference_type' => 'purchase',
+                        'reference_id' => $locked->id,
+                        'qty' => $item['qty'],
+                        'stock_before' => $before,
+                        'stock_after' => $after,
+                        'notes' => "Stock In Pembelian {$locked->purchase_no} (Diperbarui)",
+                    ]);
+                }
+            }
+
+            $sourceAccount->current_balance = round((float) $sourceAccount->current_balance - $totalAmount, 2);
+            $sourceAccount->save();
+
+            if ($fundingSource === 'cash_drawer' && $activeShift && $activeShift->status === 'open') {
+                $activeShift->expected_cash = round((float) $activeShift->expected_cash - $totalAmount, 2);
+                $activeShift->save();
+            }
+
+            $this->ledger->recordPurchase($locked, $sourceAccount);
+
+            $this->auditLog->record(
+                $user,
+                'update_purchase',
+                'purchase',
+                $locked->id,
+                null,
+                ['purchase_no' => $locked->purchase_no, 'total_amount' => $totalAmount]
+            );
+
+            return $locked->fresh(['items.rawMaterial', 'supplier', 'user', 'cashBankAccount']);
+        });
+    }
+
+    public function deletePurchase(Purchase $purchase, User $user): void
+    {
+        DB::transaction(function () use ($purchase, $user) {
+            $locked = Purchase::lockForUpdate()->with(['items', 'shift', 'cashBankAccount'])->findOrFail($purchase->id);
+
+            if ($locked->status === 'active') {
+                if ($locked->expense_type === 'raw_material_stock') {
+                    foreach ($locked->items as $item) {
+                        $material = RawMaterial::lockForUpdate()->findOrFail($item->raw_material_id);
+                        $material->update(['current_stock' => round((float) $material->current_stock - (float) $item->qty, 3)]);
+                    }
+                }
+
+                $sourceAccount = $locked->cash_bank_account_id
+                    ? CashBankAccount::lockForUpdate()->findOrFail($locked->cash_bank_account_id)
+                    : CashBankAccount::lockForUpdate()->where('account_type', 'cash_drawer')->firstOrFail();
+
+                $sourceAccount->current_balance = round((float) $sourceAccount->current_balance + (float) $locked->total_amount, 2);
+                $sourceAccount->save();
+
+                if ($locked->funding_source === 'cash_drawer' && $locked->shift && $locked->shift->status === 'open') {
+                    $locked->shift->expected_cash = round((float) $locked->shift->expected_cash + (float) $locked->total_amount, 2);
+                    $locked->shift->save();
+                }
+            }
+
+            WarehouseMovement::whereIn('reference_type', ['purchase', 'purchase_void'])
+                ->where('reference_id', $locked->id)
+                ->delete();
+
+            LedgerEntry::whereIn('source_type', ['purchase', 'purchase_void'])
+                ->where('source_id', $locked->id)
+                ->delete();
+
+            $purchaseNo = $locked->purchase_no;
+            $purchaseId = $locked->id;
+            $locked->items()->delete();
+            $locked->delete();
+
+            $this->auditLog->record(
+                $user,
+                'delete_purchase',
+                'purchase',
+                $purchaseId,
+                ['purchase_no' => $purchaseNo],
+                null
+            );
+        });
+    }
+
+    public function updateStockOutMovement(WarehouseMovement $movement, array $data): WarehouseMovement
+    {
+        return DB::transaction(function () use ($movement, $data) {
+            $mv = WarehouseMovement::lockForUpdate()->findOrFail($movement->id);
+            if ($mv->type !== 'stock_out' || $mv->reference_type !== 'stock_out_manual') {
+                throw ValidationException::withMessages(['movement' => ['Hanya mutasi Stock Out manual yang dapat diubah.']]);
+            }
+
+            $material = RawMaterial::lockForUpdate()->findOrFail($mv->raw_material_id);
+            $restored = round((float) $material->current_stock + (float) $mv->qty, 3);
+            $newQty = round((float) ($data['qty'] ?? $mv->qty), 3);
+
+            if ($newQty <= 0) {
+                throw ValidationException::withMessages(['qty' => ['Kuantitas Stock Out harus lebih dari 0.']]);
+            }
+            if ($newQty > $restored) {
+                throw ValidationException::withMessages([
+                    'qty' => ["Stok {$material->name} tidak mencukupi (maksimal tersedia: {$restored} {$material->unit})."],
+                ]);
+            }
+
+            $newAfter = round($restored - $newQty, 3);
+            $material->update(['current_stock' => $newAfter]);
+
+            $mv->update([
+                'qty' => $newQty,
+                'stock_before' => $restored,
+                'stock_after' => $newAfter,
+                'notes' => $data['notes'] ?? $mv->notes,
+            ]);
+
+            return $mv->fresh(['rawMaterial', 'user']);
+        });
+    }
+
+    public function deleteStockOutMovement(WarehouseMovement $movement): void
+    {
+        DB::transaction(function () use ($movement) {
+            $mv = WarehouseMovement::lockForUpdate()->findOrFail($movement->id);
+            if ($mv->type !== 'stock_out' || $mv->reference_type !== 'stock_out_manual') {
+                throw ValidationException::withMessages(['movement' => ['Hanya mutasi Stock Out manual yang dapat dihapus.']]);
+            }
+
+            $material = RawMaterial::lockForUpdate()->findOrFail($mv->raw_material_id);
+            $material->update([
+                'current_stock' => round((float) $material->current_stock + (float) $mv->qty, 3),
+            ]);
+
+            $mv->delete();
+        });
+    }
+
+    public function deleteStockOpname(StockOpname $opname): void
+    {
+        DB::transaction(function () use ($opname) {
+            $locked = StockOpname::lockForUpdate()->findOrFail($opname->id);
+            if ($locked->status === 'approved') {
+                throw ValidationException::withMessages(['opname' => ['Sesi Stok Opname yang sudah disahkan tidak dapat dihapus.']]);
+            }
+            $locked->items()->delete();
+            $locked->delete();
         });
     }
 }

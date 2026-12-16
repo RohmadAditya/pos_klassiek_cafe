@@ -114,4 +114,38 @@ class WarehouseController extends Controller
             'opname' => $approved,
         ]);
     }
+
+    public function updateStockOut(Request $request, WarehouseMovement $movement, InventoryService $inventory): JsonResponse
+    {
+        $validated = $request->validate([
+            'qty' => ['required', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $updated = $inventory->updateStockOutMovement($movement, $validated);
+
+        return response()->json([
+            'message' => 'Data Stock Out berhasil diperbarui.',
+            'movement' => $updated,
+        ]);
+    }
+
+    public function destroyStockOut(WarehouseMovement $movement, InventoryService $inventory): JsonResponse
+    {
+        $inventory->deleteStockOutMovement($movement);
+
+        return response()->json([
+            'message' => 'Data Stock Out berhasil dihapus dan stok bahan dikembalikan.',
+        ]);
+    }
+
+    public function destroyOpname(StockOpname $opname, InventoryService $inventory): JsonResponse
+    {
+        $opnameNo = $opname->opname_no;
+        $inventory->deleteStockOpname($opname);
+
+        return response()->json([
+            'message' => "Sesi Stok Opname {$opnameNo} berhasil dihapus.",
+        ]);
+    }
 }

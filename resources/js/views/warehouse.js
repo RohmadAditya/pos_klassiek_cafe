@@ -2,159 +2,54 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { showToast, updateTopbarStatus } from '../ui/shell.js';
+import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah } from '../utils/format.js';
 
-let stockOutRows = [{ raw_material_id: '', qty: '' }];
-let selectedOpnameId = null;
+let movementTypeFilter = 'all';
 
-export async function renderWarehouseView(container) {
-  const isKasir = hasRole('kasir');
-  if (isKasir && store.warehouseTab !== 'stock_out' && store.warehouseTab !== 'overview') {
-    store.warehouseTab = 'stock_out';
-  }
-
+async function fetchOverview(isKasir) {
   let overview = {
     raw_materials: store.rawMaterials || [],
     total_asset_value: 0,
     movements: [],
   };
-  let opnames = [];
 
   if (store.isOnline) {
     try {
       overview = await apiFetch('/api/warehouse/overview');
       store.rawMaterials = overview.raw_materials || [];
       await idbSet('raw_materials', store.rawMaterials);
-
-      if (!isKasir) {
-        const opResp = await apiFetch('/api/warehouse/opnames');
-        opnames = opResp.opnames || [];
-      }
     } catch (_) {}
   }
+  return overview;
+}
 
-  const materials = overview.raw_materials || [];
-  const tabs = isKasir
-    ? [
-        { id: 'stock_out', label: 'Form Stock Out (Bahan Siap Digunakan)' },
-        { id: 'overview', label: 'Stok Saat Ini' },
-      ]
-    : [
-        { id: 'overview', label: 'Stok Saat Ini' },
-        { id: 'stock_out', label: 'Form Stock Out' },
-        { id: 'opname', label: 'Stok Opname' },
-        { id: 'movements', label: 'Kartu Mutasi Gudang' },
-      ];
+function openCreateStockOutModal(materials, preselectedId = '', onDone) {
+  let rows = [{ raw_material_id: preselectedId ? String(preselectedId) : '', qty: '' }];
 
-  container.innerHTML = `
-    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
-      <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Gudang & Pengendalian Stok Bahan Baku</h1>
-        <p class="text-xs text-[#6E5849]">Pantau Stok Saat Ini secara real-time, catat Stock Out harian, dan lakukan audit Stok Opname berkala.</p>
+  const renderModal = () => {
+    openModal(
+      `
+      <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-bold text-base">Catat Stock Out (Bahan Siap Digunakan)</h3>
+          <p class="text-[11px] text-[#E5DACB]/80">Pengambilan bahan baku dari gudang ke area bar/dapur.</p>
+        </div>
+        <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
-      ${
-        !isKasir
-          ? `<div class="px-4 py-2.5 rounded-2xl bg-white border border-[#E5DACB] shadow-card">
-               <span class="text-[11px] text-[#6E5849] block">Estimasi Nilai Aset Gudang</span>
-               <span class="font-finance font-bold text-base text-[#3E2415]">${formatRupiah(overview.total_asset_value || 0)}</span>
-             </div>`
-          : ''
-      }
-    </section>
-
-    <div class="flex flex-wrap gap-2">
-      ${tabs
-        .map(
-          (t) => `
-          <button data-wh-tab="${t.id}" class="wh-tab-btn px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            store.warehouseTab === t.id
-              ? 'bg-[#3E2415] text-white shadow-xs'
-              : 'bg-white border border-[#E5DACB] text-[#6E5849] hover:text-[#3E2415]'
-          }">${t.label}</button>`
-        )
-        .join('')}
-    </div>
-
-    <div id="warehouseTabBody"></div>
-  `;
-
-  container.querySelectorAll('.wh-tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      store.warehouseTab = btn.dataset.whTab;
-      renderWarehouseView(container);
-    });
-  });
-
-  const body = document.getElementById('warehouseTabBody');
-  if (!body) return;
-
-  if (store.warehouseTab === 'overview') {
-    body.innerHTML = `
-      <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[740px]">
-            <thead>
-              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Kode</th>
-                <th class="py-3 px-3">Bahan Baku</th>
-                <th class="py-3 px-3">Satuan</th>
-                <th class="py-3 px-3 text-right">Stok Saat Ini</th>
-                <th class="py-3 px-3 text-right">Batas Min</th>
-                ${!isKasir ? '<th class="py-3 px-3 text-right">Harga Beli Terakhir</th><th class="py-3 px-3 text-right">Nilai Aset</th>' : ''}
-                <th class="py-3 pl-3 pr-5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-              ${materials
-                .map(
-                  (m) => `
-                  <tr class="hover:bg-[#FAF6F0]/80">
-                    <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#6E5849]">${escapeHtml(m.code)}</td>
-                    <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(m.name)}</td>
-                    <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(m.unit)}</td>
-                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${m.current_stock}</td>
-                    <td class="py-3 px-3 text-right font-finance text-[#6E5849]">${m.min_stock}</td>
-                    ${
-                      !isKasir
-                        ? `<td class="py-3 px-3 text-right font-finance">${formatRupiah(m.last_buy_price)}</td>
-                           <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(m.asset_value)}</td>`
-                        : ''
-                    }
-                    <td class="py-3 pl-3 pr-5 text-right">
-                      <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${
-                        m.status === 'Habis'
-                          ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                          : m.status === 'Menipis'
-                            ? 'bg-[#FEF3C7] text-[#B45309]'
-                            : 'bg-[#DCFCE7] text-[#15803D]'
-                      }">${escapeHtml(m.status)}</span>
-                    </td>
-                  </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
+      <form id="stockOutModalForm" class="p-6 space-y-4 text-xs overflow-y-auto">
+        <div class="flex items-center justify-between">
+          <label class="font-bold text-[#3E2415]">Daftar Bahan Diambil</label>
+          <button type="button" id="soModalAddRowBtn" class="font-bold text-[#B87A3D] hover:underline">+ Tambah Baris</button>
         </div>
-      </div>`;
-  } else if (store.warehouseTab === 'stock_out') {
-    body.innerHTML = `
-      <div class="max-w-2xl bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-        <div class="px-5 py-4 bg-[#3E2415] text-[#FAF6F0]">
-          <h2 class="font-bold text-base">Form Stock Out (Pengambilan Bahan Siap Digunakan)</h2>
-          <p class="text-[11px] text-[#E5DACB]/80">Catat pengambilan biji kopi, susu, gula aren, atau bahan baku dari gudang ke area bar/dapur.</p>
-        </div>
-        <form id="stockOutForm" class="p-5 space-y-4 text-xs">
-          <div class="flex items-center justify-between">
-            <label class="font-bold text-[#3E2415]">Daftar Bahan Diambil</label>
-            <button type="button" id="soAddRowBtn" class="font-bold text-[#B87A3D] hover:underline">+ Tambah Bahan</button>
-          </div>
-          <div class="space-y-2">
-            ${stockOutRows
-              .map(
-                (row, idx) => `
-                <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] grid grid-cols-12 gap-2 items-center">
-                  <select data-so-mat="${idx}" class="col-span-7 px-3 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs outline-none">
+        <div class="space-y-2">
+          ${rows
+            .map(
+              (row, idx) => `
+              <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] grid grid-cols-12 gap-2 items-center">
+                <div class="col-span-7 min-w-0">
+                  <select data-so-mat="${idx}" class="w-full px-3 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs outline-none">
                     <option value="">Pilih Bahan Baku...</option>
                     ${materials
                       .map(
@@ -163,48 +58,52 @@ export async function renderWarehouseView(container) {
                       )
                       .join('')}
                   </select>
-                  <input data-so-qty="${idx}" type="number" step="0.001" min="0.001" value="${escapeHtml(row.qty)}" placeholder="Qty" class="col-span-4 px-3 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none" />
-                  <button type="button" data-so-rm="${idx}" class="col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-                </div>`
-              )
-              .join('')}
-          </div>
-          <div>
-            <label class="block font-bold text-[#3E2415] mb-1">Keterangan Pemakaian</label>
-            <input name="notes" type="text" placeholder="Contoh: Pengambilan shift pagi bar espresso" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
-          </div>
-          <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold shadow-sm">
-            Catat Stock Out Gudang
-          </button>
-        </form>
-      </div>`;
+                </div>
+                <input data-so-qty="${idx}" type="number" step="0.001" min="0.001" value="${escapeHtml(row.qty)}" placeholder="Qty" class="col-span-4 px-3 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none" />
+                <button type="button" data-so-rm="${idx}" class="col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+              </div>`
+            )
+            .join('')}
+        </div>
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Keterangan Pemakaian</label>
+          <input name="notes" type="text" placeholder="Contoh: Pengambilan shift pagi bar espresso" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+          <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold">Simpan Stock Out</button>
+        </div>
+      </form>`,
+      'max-w-xl'
+    );
 
-    document.getElementById('soAddRowBtn')?.addEventListener('click', () => {
-      stockOutRows.push({ raw_material_id: '', qty: '' });
-      renderWarehouseView(container);
+    const dialog = document.getElementById('modalDialog');
+    document.getElementById('soModalAddRowBtn')?.addEventListener('click', () => {
+      rows.push({ raw_material_id: '', qty: '' });
+      renderModal();
     });
-    body.querySelectorAll('[data-so-mat]').forEach((s) =>
+    dialog?.querySelectorAll('[data-so-mat]').forEach((s) =>
       s.addEventListener('change', (e) => {
-        stockOutRows[Number(s.dataset.soMat)].raw_material_id = e.target.value;
+        rows[Number(s.dataset.soMat)].raw_material_id = e.target.value;
       })
     );
-    body.querySelectorAll('[data-so-qty]').forEach((i) =>
+    dialog?.querySelectorAll('[data-so-qty]').forEach((i) =>
       i.addEventListener('input', (e) => {
-        stockOutRows[Number(i.dataset.soQty)].qty = e.target.value;
+        rows[Number(i.dataset.soQty)].qty = e.target.value;
       })
     );
-    body.querySelectorAll('[data-so-rm]').forEach((b) =>
+    dialog?.querySelectorAll('[data-so-rm]').forEach((b) =>
       b.addEventListener('click', () => {
-        if (stockOutRows.length > 1) {
-          stockOutRows.splice(Number(b.dataset.soRm), 1);
-          renderWarehouseView(container);
+        if (rows.length > 1) {
+          rows.splice(Number(b.dataset.soRm), 1);
+          renderModal();
         }
       })
     );
 
-    document.getElementById('stockOutForm')?.addEventListener('submit', async (e) => {
+    document.getElementById('stockOutModalForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const items = stockOutRows
+      const items = rows
         .filter((r) => r.raw_material_id && Number(r.qty) > 0)
         .map((r) => ({ raw_material_id: Number(r.raw_material_id), qty: Number(r.qty) }));
 
@@ -221,9 +120,9 @@ export async function renderWarehouseView(container) {
             method: 'POST',
             body: JSON.stringify(payload),
           });
+          closeModal();
           showToast(resp.message, 'success');
-          stockOutRows = [{ raw_material_id: '', qty: '' }];
-          renderWarehouseView(container);
+          onDone();
           return;
         } catch (err) {
           if (!err.isNetwork) {
@@ -241,226 +140,687 @@ export async function renderWarehouseView(container) {
       });
       await idbSet('raw_materials', store.rawMaterials);
       updateTopbarStatus();
-      stockOutRows = [{ raw_material_id: '', qty: '' }];
+      closeModal();
       showToast('Stock Out dicatat offline & masuk antrean sync.', 'warning');
-      renderWarehouseView(container);
+      onDone();
     });
-  } else if (store.warehouseTab === 'opname' && !isKasir) {
-    if (!selectedOpnameId && opnames.length > 0) selectedOpnameId = opnames[0].id;
-    const activeOpname = opnames.find((o) => String(o.id) === String(selectedOpnameId)) || null;
+  };
 
-    body.innerHTML = `
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start animate-fade-up">
-        <div class="lg:col-span-4 space-y-4">
-          <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card p-5 space-y-3 text-xs">
-            <h2 class="font-bold text-sm text-[#3E2415]">Buat Sesi Stok Opname Baru</h2>
-            <form id="createOpnameForm" class="space-y-3">
-              <div>
-                <label class="block font-semibold text-[#3E2415] mb-1">Tanggal Opname</label>
-                <input name="opname_date" type="date" value="${new Date().toISOString().slice(0, 10)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
-              </div>
-              <div>
-                <label class="block font-semibold text-[#3E2415] mb-1">Keterangan Sesi</label>
-                <input name="notes" type="text" placeholder="Contoh: Stok Opname Mingguan" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
-              </div>
-              <button type="submit" class="w-full py-2 px-4 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">+ Buat Sesi Stok Opname</button>
-            </form>
-          </div>
+  renderModal();
+}
 
-          <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
-            <div class="px-4 py-3 bg-[#F3ECE1] border-b border-[#E5DACB] font-bold text-xs text-[#3E2415]">Daftar Sesi Opname</div>
-            <div class="divide-y divide-[#E5DACB]/60 max-h-80 overflow-y-auto">
-              ${
-                opnames.length === 0
-                  ? '<p class="p-4 text-xs text-[#6E5849]">Belum ada sesi Stok Opname.</p>'
-                  : opnames
-                      .map(
-                        (op) => `
-                      <button data-select-op="${op.id}" class="op-select-btn w-full text-left px-4 py-3 hover:bg-[#FAF6F0] ${
-                        String(selectedOpnameId) === String(op.id) ? 'bg-[#FAF6F0] border-l-4 border-[#B87A3D]' : ''
-                      }">
-                        <div class="flex items-center justify-between text-xs">
-                          <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(op.opname_no)}</span>
-                          <span class="px-2 py-0.5 rounded text-[10px] font-bold ${
-                            op.status === 'approved' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
-                          }">${op.status === 'approved' ? 'Disahkan' : 'Draft'}</span>
-                        </div>
-                        <p class="text-[11px] text-[#6E5849] mt-0.5">${escapeHtml(formatDateOnly(op.opname_date))} · ${escapeHtml(op.notes || '-')}</p>
-                      </button>`
-                      )
-                      .join('')
-              }
-            </div>
-          </div>
-        </div>
+function openEditStockOutModal(mv, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">Edit Stock Out — ${escapeHtml(mv.raw_material?.name || '')}</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="whEditStockOutForm" class="p-6 space-y-3.5 text-xs">
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Kuantitas Diambil (${escapeHtml(mv.raw_material?.unit || '')}) *</label>
+        <input name="qty" type="number" step="0.001" min="0.001" required value="${mv.qty}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
+      </div>
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Keterangan</label>
+        <input name="notes" type="text" value="${escapeHtml(mv.notes || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan Perubahan</button>
+      </div>
+    </form>
+  `);
 
-        <div class="lg:col-span-8 bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
-          ${
-            !activeOpname
-              ? '<div class="p-10 text-center text-xs text-[#6E5849]">Pilih atau buat sesi Stok Opname di sebelah kiri.</div>'
-              : `<div class="px-5 py-4 border-b border-[#E5DACB] flex flex-wrap items-center justify-between gap-2">
-                   <div>
-                     <h3 class="font-bold text-base text-[#3E2415]">${escapeHtml(activeOpname.opname_no)}</h3>
-                     <p class="text-[11px] text-[#6E5849]">${escapeHtml(activeOpname.notes || '-')} · Total Nilai Selisih: <strong class="font-finance text-[#3E2415]">${formatRupiah(activeOpname.total_variance_value)}</strong></p>
-                   </div>
-                   ${
-                     activeOpname.status === 'draft'
-                       ? `<div class="flex gap-2">
-                            <button id="saveOpnameDraftBtn" class="px-3.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] text-xs font-semibold text-[#3E2415]">Simpan Hitungan</button>
-                            <button id="approveOpnameBtn" class="px-4 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shadow-sm">Sahkan Stok Opname</button>
-                          </div>`
-                       : `<span class="px-3 py-1.5 rounded-xl bg-[#DCFCE7] text-[#15803D] text-xs font-bold">Telah Disahkan (${escapeHtml(activeOpname.approved_by_user?.name || '-')})</span>`
-                   }
-                 </div>
-                 <div class="overflow-x-auto">
-                   <table class="w-full text-left border-collapse min-w-[640px]">
-                     <thead>
-                       <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                         <th class="py-3 pl-5 pr-3">Bahan Baku</th>
-                         <th class="py-3 px-3 text-right">Stok Sistem</th>
-                         <th class="py-3 px-3 text-right">Stok Fisik Aktual</th>
-                         <th class="py-3 px-3 text-right">Selisih Qty</th>
-                         <th class="py-3 pl-3 pr-5 text-right">Nilai Selisih (Rp)</th>
-                       </tr>
-                     </thead>
-                     <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-                       ${(activeOpname.items || [])
-                         .map(
-                           (item) => `
-                           <tr>
-                             <td class="py-3 pl-5 pr-3 font-semibold text-[#3E2415]">${escapeHtml(item.raw_material?.name || '-')} <span class="text-[11px] text-[#6E5849]">(${escapeHtml(item.raw_material?.unit || '')})</span></td>
-                             <td class="py-3 px-3 text-right font-finance">${item.system_stock}</td>
-                             <td class="py-3 px-3 text-right">
-                               ${
-                                 activeOpname.status === 'draft'
-                                   ? `<input data-op-item="${item.raw_material_id}" type="number" step="0.001" min="0" value="${item.physical_stock}" class="op-phys-input w-28 text-right px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />`
-                                   : `<span class="font-finance font-bold">${item.physical_stock}</span>`
-                               }
-                             </td>
-                             <td class="py-3 px-3 text-right font-finance font-bold ${
-                               Number(item.variance_qty) < 0 ? 'text-[#B91C1C]' : Number(item.variance_qty) > 0 ? 'text-[#15803D]' : 'text-[#6E5849]'
-                             }">${item.variance_qty}</td>
-                             <td class="py-3 pl-3 pr-5 text-right font-finance font-bold ${
-                               Number(item.variance_value) < 0 ? 'text-[#B91C1C]' : Number(item.variance_value) > 0 ? 'text-[#15803D]' : 'text-[#6E5849]'
-                             }">${formatRupiah(item.variance_value)}</td>
-                           </tr>`
-                         )
-                         .join('')}
-                     </tbody>
-                   </table>
-                 </div>`
-          }
-        </div>
-      </div>`;
+  document.getElementById('whEditStockOutForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const resp = await apiFetch(`/api/warehouse/stock-out/${mv.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          qty: Number(e.target.qty.value),
+          notes: e.target.notes.value.trim() || null,
+        }),
+      });
+      closeModal();
+      showToast(resp.message, 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
 
-    document.getElementById('createOpnameForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        const resp = await apiFetch('/api/warehouse/opnames', {
-          method: 'POST',
-          body: JSON.stringify({
-            opname_date: e.target.opname_date.value,
-            notes: e.target.notes.value.trim() || 'Stok Opname Berkala',
-          }),
-        });
-        selectedOpnameId = resp.opname.id;
-        showToast(resp.message, 'success');
-        renderWarehouseView(container);
-      } catch (err) {
-        showToast(err.message, 'error');
+function openRawMaterialEditModal(item, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <h3 class="font-bold text-base text-[#3E2415]">Edit Bahan Baku Gudang</h3>
+      <button onclick="window.KlassiekApp.closeModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="whRawEditForm" class="p-6 space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Kode *</label><input name="code" required value="${escapeHtml(item.code)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Satuan *</label><input name="unit" required value="${escapeHtml(item.unit)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      </div>
+      <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item.name)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block font-bold mb-1">Batas Minimum *</label><input name="min_stock" type="number" step="0.001" min="0" required value="${item.min_stock}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Beli Terakhir *</label><input name="last_buy_price" type="number" min="0" required value="${item.last_buy_price}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('whRawEditForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await apiFetch(`/api/master/raw-materials/${item.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          code: f.code.value.trim(),
+          name: f.name.value.trim(),
+          unit: f.unit.value.trim(),
+          min_stock: Number(f.min_stock.value) || 0,
+          last_buy_price: Number(f.last_buy_price.value) || 0,
+        }),
+      });
+      closeModal();
+      showToast('Bahan baku diperbarui.', 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openCreateOpnameModal(onCreated) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex justify-between items-center">
+      <h3 class="font-bold text-base">Buat Sesi Stok Opname Baru</h3>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="createOpnameModalForm" class="p-6 space-y-3.5 text-xs">
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Tanggal Opname *</label>
+        <input name="opname_date" type="date" required value="${new Date().toISOString().slice(0, 10)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
+      </div>
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Keterangan Sesi</label>
+        <input name="notes" type="text" placeholder="Contoh: Stok Opname Mingguan" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Buat & Input Fisik</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('createOpnameModalForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const resp = await apiFetch('/api/warehouse/opnames', {
+        method: 'POST',
+        body: JSON.stringify({
+          opname_date: e.target.opname_date.value,
+          notes: e.target.notes.value.trim() || 'Stok Opname Berkala',
+        }),
+      });
+      closeModal();
+      showToast(resp.message, 'success');
+      onCreated(resp.opname);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openOpnameDetailModal(opname, onDone) {
+  const isDraft = opname.status === 'draft';
+  const draftValues = new Map((opname.items || []).map((it) => [Number(it.raw_material_id), Number(it.physical_stock) || 0]));
+
+  openModal(
+    `
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex items-center justify-between shrink-0">
+      <div>
+        <h3 class="font-bold text-base text-[#3E2415]">${isDraft ? 'Edit / Input Fisik' : 'Rincian'} Stok Opname — ${escapeHtml(opname.opname_no)}</h3>
+        <p class="text-[11px] text-[#6E5849]">${escapeHtml(formatDateOnly(opname.opname_date))} · Total Selisih: <strong class="font-finance text-[#3E2415]">${formatRupiah(opname.total_variance_value)}</strong></p>
+      </div>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#6E5849] hover:bg-white/60"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-3 overflow-y-auto text-xs">
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Keterangan Sesi</label>
+        <input id="opModalNotesInput" type="text" ${isDraft ? '' : 'disabled'} value="${escapeHtml(opname.notes || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none" />
+      </div>
+      <div class="overflow-x-auto border border-[#E5DACB] rounded-xl">
+        <table class="w-full text-left border-collapse min-w-[600px]" data-dt-skip>
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-2.5 pl-4 pr-3">Bahan Baku</th>
+              <th class="py-2.5 px-3 text-right">Stok Sistem</th>
+              <th class="py-2.5 px-3 text-right">Stok Fisik Aktual</th>
+              <th class="py-2.5 px-3 text-right">Selisih Qty</th>
+              <th class="py-2.5 pl-3 pr-4 text-right">Nilai Selisih</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60">
+            ${(opname.items || [])
+              .map(
+                (item) => `
+                <tr>
+                  <td class="py-2.5 pl-4 pr-3 font-semibold text-[#3E2415]">${escapeHtml(item.raw_material?.name || '-')} <span class="text-[#6E5849] font-normal">(${escapeHtml(item.raw_material?.unit || '')})</span></td>
+                  <td class="py-2.5 px-3 text-right font-finance">${item.system_stock}</td>
+                  <td class="py-2.5 px-3 text-right">
+                    ${
+                      isDraft
+                        ? `<input data-op-item="${item.raw_material_id}" type="number" step="0.001" min="0" value="${item.physical_stock}" class="op-phys-input w-28 text-right px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />`
+                        : `<span class="font-finance font-bold">${item.physical_stock}</span>`
+                    }
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-finance font-bold ${
+                    Number(item.variance_qty) < 0 ? 'text-[#B91C1C]' : Number(item.variance_qty) > 0 ? 'text-[#15803D]' : 'text-[#6E5849]'
+                  }">${item.variance_qty}</td>
+                  <td class="py-2.5 pl-3 pr-4 text-right font-finance font-bold ${
+                    Number(item.variance_value) < 0 ? 'text-[#B91C1C]' : Number(item.variance_value) > 0 ? 'text-[#15803D]' : 'text-[#6E5849]'
+                  }">${formatRupiah(item.variance_value)}</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="px-6 py-3.5 bg-white border-t border-[#E5DACB] flex justify-end gap-2 shrink-0 text-xs">
+      <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Tutup</button>
+      ${
+        isDraft
+          ? `<button id="saveOpnameModalDraftBtn" type="button" class="px-4 py-2 rounded-xl border border-[#3E2415] text-[#3E2415] hover:bg-[#F3ECE1] font-semibold">Simpan Hitungan</button>
+             <button id="approveOpnameModalBtn" type="button" class="px-4 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold">Sahkan Stok Opname</button>`
+          : `<span class="px-3 py-2 rounded-xl bg-[#DCFCE7] text-[#15803D] font-bold">Telah Disahkan (${escapeHtml(opname.approved_by_user?.name || '-')})</span>`
       }
-    });
+    </div>`,
+    'max-w-4xl'
+  );
 
-    body.querySelectorAll('.op-select-btn').forEach((btn) =>
-      btn.addEventListener('click', () => {
-        selectedOpnameId = Number(btn.dataset.selectOp);
-        renderWarehouseView(container);
-      })
-    );
+  const dialog = document.getElementById('modalDialog');
+  dialog?.addEventListener('input', (e) => {
+    const inp = e.target.closest('.op-phys-input');
+    if (inp) draftValues.set(Number(inp.dataset.opItem), Number(inp.value) || 0);
+  });
 
-    const gatherOpnameItems = () =>
-      Array.from(body.querySelectorAll('.op-phys-input')).map((inp) => ({
-        raw_material_id: Number(inp.dataset.opItem),
-        physical_stock: Number(inp.value) || 0,
-      }));
+  const gatherPayload = () => ({
+    notes: document.getElementById('opModalNotesInput')?.value.trim() || opname.notes,
+    items: Array.from(draftValues.entries()).map(([raw_material_id, physical_stock]) => ({
+      raw_material_id,
+      physical_stock,
+    })),
+  });
 
-    document.getElementById('saveOpnameDraftBtn')?.addEventListener('click', async () => {
-      try {
-        const resp = await apiFetch(`/api/warehouse/opnames/${activeOpname.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ items: gatherOpnameItems() }),
-        });
-        showToast(resp.message, 'success');
-        renderWarehouseView(container);
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    });
+  document.getElementById('saveOpnameModalDraftBtn')?.addEventListener('click', async () => {
+    try {
+      const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(gatherPayload()),
+      });
+      closeModal();
+      showToast(resp.message, 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
 
-    document.getElementById('approveOpnameBtn')?.addEventListener('click', async () => {
-      try {
-        await apiFetch(`/api/warehouse/opnames/${activeOpname.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ items: gatherOpnameItems() }),
-        });
-        const resp = await apiFetch(`/api/warehouse/opnames/${activeOpname.id}/approve`, { method: 'POST' });
-        showToast(resp.message, 'success');
-        renderWarehouseView(container);
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    });
-  } else if (store.warehouseTab === 'movements' && !isKasir) {
-    const moves = overview.movements || [];
-    body.innerHTML = `
-      <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[760px]">
-            <thead>
-              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Waktu</th>
-                <th class="py-3 px-3">Bahan Baku</th>
-                <th class="py-3 px-3">Tipe</th>
-                <th class="py-3 px-3 text-right">Qty Mutasi</th>
-                <th class="py-3 px-3 text-right">Sebelum</th>
-                <th class="py-3 px-3 text-right">Sesudah</th>
-                <th class="py-3 px-3">Petugas</th>
-                <th class="py-3 pl-3 pr-5">Keterangan</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-              ${
-                moves.length === 0
-                  ? '<tr><td colspan="8" class="py-10 text-center text-[#6E5849]">Belum ada kartu mutasi gudang.</td></tr>'
-                  : moves
-                      .map(
-                        (mv) => `
-                      <tr class="hover:bg-[#FAF6F0]/80">
-                        <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap">${escapeHtml(formatDateTime(mv.created_at))}</td>
-                        <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
-                        <td class="py-3 px-3">
-                          <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
-                            mv.type === 'stock_in'
-                              ? 'bg-[#DCFCE7] text-[#15803D]'
-                              : mv.type === 'stock_out'
-                                ? 'bg-[#FEF3C7] text-[#B45309]'
-                                : 'bg-[#F3ECE1] text-[#3E2415]'
-                          }">${mv.type.toUpperCase().replace('_', ' ')}</span>
-                        </td>
-                        <td class="py-3 px-3 text-right font-finance font-bold">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
-                        <td class="py-3 px-3 text-right font-finance text-[#6E5849]">${mv.stock_before}</td>
-                        <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${mv.stock_after}</td>
-                        <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
-                        <td class="py-3 pl-3 pr-5 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
-                      </tr>`
-                      )
-                      .join('')
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  }
+  document.getElementById('approveOpnameModalBtn')?.addEventListener('click', async () => {
+    try {
+      await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(gatherPayload()),
+      });
+      const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}/approve`, { method: 'POST' });
+      closeModal();
+      showToast(resp.message, 'success');
+      onDone();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+// 1. STOK GUDANG SAAT INI
+export async function renderWarehouseStockView(container) {
+  const isKasir = hasRole('kasir');
+  const overview = await fetchOverview(isKasir);
+  const materials = overview.raw_materials || [];
+  const reload = () => renderWarehouseStockView(container);
+
+  cleanupContainerUI(container);
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stok Gudang Saat Ini</h1>
+        <p class="text-xs text-[#6E5849]">Pantau saldo stok bahan baku real-time, batas stok minimum, dan estimasi nilai aset gudang.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        ${
+          !isKasir
+            ? `<div class="px-4 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card">
+                 <span class="text-[10.5px] text-[#6E5849] block">Estimasi Nilai Aset Gudang</span>
+                 <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(overview.total_asset_value || 0)}</span>
+               </div>`
+            : ''
+        }
+        <button id="whQuickStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
+          <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
+        </button>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="overflow-x-auto">
+        <table id="whOverviewTable" class="w-full text-left border-collapse min-w-[780px]">
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Kode</th>
+              <th class="py-3 px-3">Bahan Baku</th>
+              <th class="py-3 px-3">Satuan</th>
+              <th class="py-3 px-3 text-right">Stok Saat Ini</th>
+              <th class="py-3 px-3 text-right">Batas Min</th>
+              ${!isKasir ? '<th class="py-3 px-3 text-right">Harga Beli</th><th class="py-3 px-3 text-right">Nilai Aset</th>' : ''}
+              <th class="py-3 px-3">Status</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${materials
+              .map(
+                (m) => `
+                <tr class="hover:bg-[#FAF6F0]/80">
+                  <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#6E5849]">${escapeHtml(m.code)}</td>
+                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(m.name)}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(m.unit)}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(m.current_stock) || 0}">${m.current_stock}</td>
+                  <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(m.min_stock) || 0}">${m.min_stock}</td>
+                  ${
+                    !isKasir
+                      ? `<td class="py-3 px-3 text-right font-finance" data-order="${Number(m.last_buy_price) || 0}">${formatRupiah(m.last_buy_price)}</td>
+                         <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(m.asset_value) || 0}">${formatRupiah(m.asset_value)}</td>`
+                      : ''
+                  }
+                  <td class="py-3 px-3">
+                    <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${
+                      m.status === 'Habis'
+                        ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                        : m.status === 'Menipis'
+                          ? 'bg-[#FEF3C7] text-[#B45309]'
+                          : 'bg-[#DCFCE7] text-[#15803D]'
+                    }">${escapeHtml(m.status)}</span>
+                  </td>
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                    <button data-so-id="${m.id}" class="wh-row-so inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
+                      <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Stock Out
+                    </button>
+                    ${
+                      !isKasir
+                        ? `<button data-edit-id="${m.id}" class="wh-row-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                           </button>
+                           <button data-del-id="${m.id}" class="wh-row-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                           </button>`
+                        : ''
+                    }
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
 
   refreshIcons();
+  enhanceContainerUI(container);
+
+  document.getElementById('whQuickStockOutBtn')?.addEventListener('click', () => openCreateStockOutModal(materials, '', reload));
+  document.getElementById('whOverviewTable')?.addEventListener('click', (e) => {
+    const soBtn = e.target.closest('.wh-row-so');
+    if (soBtn) {
+      openCreateStockOutModal(materials, soBtn.dataset.soId, reload);
+      return;
+    }
+    const editBtn = e.target.closest('.wh-row-edit');
+    if (editBtn) {
+      const mat = materials.find((x) => String(x.id) === String(editBtn.dataset.editId));
+      if (mat) openRawMaterialEditModal(mat, reload);
+      return;
+    }
+    const delBtn = e.target.closest('.wh-row-del');
+    if (delBtn) {
+      const mat = materials.find((x) => String(x.id) === String(delBtn.dataset.delId));
+      openConfirmDeleteModal({
+        title: 'Hapus Bahan Baku',
+        message: `Yakin ingin menghapus bahan baku "${mat?.name || ''}"?`,
+        onConfirm: async () => {
+          await apiFetch(`/api/master/raw-materials/${delBtn.dataset.delId}`, { method: 'DELETE' });
+          showToast('Bahan baku dihapus.', 'success');
+          reload();
+        },
+      });
+    }
+  });
+}
+
+// 2. STOCK OUT BAHAN BAKU
+export async function renderWarehouseStockOutView(container) {
+  const isKasir = hasRole('kasir');
+  const overview = await fetchOverview(isKasir);
+  const materials = overview.raw_materials || [];
+  const stockOutMoves = (overview.movements || []).filter((mv) => mv.type === 'stock_out' && mv.reference_type === 'stock_out_manual');
+  const reload = () => renderWarehouseStockOutView(container);
+
+  cleanupContainerUI(container);
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stock Out Bahan Siap Digunakan</h1>
+        <p class="text-xs text-[#6E5849]">Daftar catatan pengambilan bahan baku dari gudang ke area bar/dapur.</p>
+      </div>
+      <button id="whAddStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
+      </button>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="overflow-x-auto">
+        <table id="whStockOutTable" class="w-full text-left border-collapse min-w-[740px]">
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Waktu</th>
+              <th class="py-3 px-3">Bahan Baku</th>
+              <th class="py-3 px-3 text-right">Qty Keluar</th>
+              <th class="py-3 px-3 text-right">Stok Sebelum</th>
+              <th class="py-3 px-3 text-right">Stok Sesudah</th>
+              <th class="py-3 px-3">Petugas</th>
+              <th class="py-3 px-3">Keterangan</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${stockOutMoves
+              .map(
+                (mv) => `
+                <tr class="hover:bg-[#FAF6F0]/80">
+                  <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(mv.created_at) || 0}">${escapeHtml(formatDateTime(mv.created_at))}</td>
+                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#B45309]" data-order="${Number(mv.qty) || 0}">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
+                  <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(mv.stock_before) || 0}">${mv.stock_before}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(mv.stock_after) || 0}">${mv.stock_after}</td>
+                  <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                    <button data-edit="${mv.id}" class="so-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                    </button>
+                    <button data-del="${mv.id}" class="so-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                    </button>
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  refreshIcons();
+  enhanceContainerUI(container);
+
+  document.getElementById('whAddStockOutBtn')?.addEventListener('click', () => openCreateStockOutModal(materials, '', reload));
+  document.getElementById('whStockOutTable')?.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.so-edit');
+    if (editBtn) {
+      const mv = stockOutMoves.find((x) => String(x.id) === String(editBtn.dataset.edit));
+      if (mv) openEditStockOutModal(mv, reload);
+      return;
+    }
+    const delBtn = e.target.closest('.so-del');
+    if (delBtn) {
+      const mv = stockOutMoves.find((x) => String(x.id) === String(delBtn.dataset.del));
+      openConfirmDeleteModal({
+        title: 'Hapus Catatan Stock Out',
+        message: `Menghapus Stock Out "${mv?.raw_material?.name || ''}" (${mv?.qty || 0} ${mv?.raw_material?.unit || ''}) akan mengembalikan stok gudang.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/warehouse/stock-out/${delBtn.dataset.del}`, { method: 'DELETE' });
+          showToast('Catatan Stock Out dihapus & stok dikembalikan.', 'success');
+          reload();
+        },
+      });
+    }
+  });
+}
+
+// 3. STOK OPNAME
+export async function renderWarehouseOpnameView(container) {
+  let opnames = [];
+  try {
+    const opResp = await apiFetch('/api/warehouse/opnames');
+    opnames = opResp.opnames || [];
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+  const reload = () => renderWarehouseOpnameView(container);
+
+  cleanupContainerUI(container);
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stok Opname Gudang</h1>
+        <p class="text-xs text-[#6E5849]">Audit stok fisik gudang berkala, hitung selisih nilai persediaan, dan sahkan penyesuaian ke buku besar.</p>
+      </div>
+      <button id="whCreateOpnameBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buat Sesi Opname
+      </button>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="overflow-x-auto">
+        <table id="whOpnamesIndexTable" class="w-full text-left border-collapse min-w-[740px]">
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">No. Opname</th>
+              <th class="py-3 px-3">Tanggal</th>
+              <th class="py-3 px-3">Petugas</th>
+              <th class="py-3 px-3">Keterangan</th>
+              <th class="py-3 px-3 text-right">Total Nilai Selisih</th>
+              <th class="py-3 px-3">Status</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${opnames
+              .map(
+                (op) => `
+                <tr class="hover:bg-[#FAF6F0]/80">
+                  <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#3E2415]">${escapeHtml(op.opname_no)}</td>
+                  <td class="py-3 px-3 whitespace-nowrap" data-order="${Date.parse(op.opname_date) || 0}">${escapeHtml(formatDateOnly(op.opname_date))}</td>
+                  <td class="py-3 px-3">${escapeHtml(op.user?.name || '-')}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(op.notes || '-')}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold ${
+                    Number(op.total_variance_value) < 0 ? 'text-[#B91C1C]' : Number(op.total_variance_value) > 0 ? 'text-[#15803D]' : 'text-[#3E2415]'
+                  }" data-order="${Number(op.total_variance_value) || 0}">${formatRupiah(op.total_variance_value)}</td>
+                  <td class="py-3 px-3">
+                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
+                      op.status === 'approved' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
+                    }">${op.status === 'approved' ? 'Disahkan' : 'Draft'}</span>
+                  </td>
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                    <button data-edit="${op.id}" class="op-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                      <i data-lucide="${op.status === 'draft' ? 'pencil' : 'eye'}" class="w-3.5 h-3.5"></i> ${op.status === 'draft' ? 'Edit / Hitung' : 'Detail'}
+                    </button>
+                    ${
+                      op.status === 'draft'
+                        ? `<button data-del="${op.id}" class="op-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                           </button>`
+                        : ''
+                    }
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  refreshIcons();
+  enhanceContainerUI(container);
+
+  document.getElementById('whCreateOpnameBtn')?.addEventListener('click', () => {
+    openCreateOpnameModal((created) => {
+      if (created) {
+        openOpnameDetailModal(created, reload);
+      } else {
+        reload();
+      }
+    });
+  });
+
+  document.getElementById('whOpnamesIndexTable')?.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.op-edit');
+    if (editBtn) {
+      const op = opnames.find((x) => String(x.id) === String(editBtn.dataset.edit));
+      if (op) openOpnameDetailModal(op, reload);
+      return;
+    }
+    const delBtn = e.target.closest('.op-del');
+    if (delBtn) {
+      const op = opnames.find((x) => String(x.id) === String(delBtn.dataset.del));
+      openConfirmDeleteModal({
+        title: 'Hapus Draft Stok Opname',
+        message: `Yakin ingin menghapus sesi draft Stok Opname "${op?.opname_no || ''}"?`,
+        onConfirm: async () => {
+          await apiFetch(`/api/warehouse/opnames/${delBtn.dataset.del}`, { method: 'DELETE' });
+          showToast('Draft Stok Opname dihapus.', 'success');
+          reload();
+        },
+      });
+    }
+  });
+}
+
+// 4. KARTU MUTASI GUDANG
+export async function renderWarehouseMovementsView(container) {
+  const overview = await fetchOverview(false);
+  const allMoves = overview.movements || [];
+  const moves = movementTypeFilter === 'all' ? allMoves : allMoves.filter((m) => m.type === movementTypeFilter);
+  const reload = () => renderWarehouseMovementsView(container);
+
+  cleanupContainerUI(container);
+  container.innerHTML = `
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+      <div>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Kartu Mutasi Gudang</h1>
+        <p class="text-xs text-[#6E5849]">Histori lengkap seluruh pergerakan bahan baku (Stock In pembelian, Stock Out pemakaian, dan penyesuaian Opname).</p>
+      </div>
+      <div class="w-52">
+        <select id="whMoveTypeFilter" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+          <option value="all" ${movementTypeFilter === 'all' ? 'selected' : ''}>Semua Tipe Mutasi</option>
+          <option value="stock_in" ${movementTypeFilter === 'stock_in' ? 'selected' : ''}>Stock In (Pembelian)</option>
+          <option value="stock_out" ${movementTypeFilter === 'stock_out' ? 'selected' : ''}>Stock Out (Pemakaian/Void)</option>
+          <option value="stock_opname" ${movementTypeFilter === 'stock_opname' ? 'selected' : ''}>Stok Opname</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+      <div class="overflow-x-auto">
+        <table id="whMovementsTable" class="w-full text-left border-collapse min-w-[780px]">
+          <thead>
+            <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
+              <th class="py-3 pl-5 pr-3">Waktu</th>
+              <th class="py-3 px-3">Bahan Baku</th>
+              <th class="py-3 px-3">Tipe</th>
+              <th class="py-3 px-3 text-right">Qty Mutasi</th>
+              <th class="py-3 px-3 text-right">Sebelum</th>
+              <th class="py-3 px-3 text-right">Sesudah</th>
+              <th class="py-3 px-3">Petugas</th>
+              <th class="py-3 px-3">Keterangan</th>
+              <th class="py-3 pl-3 pr-5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
+            ${moves
+              .map(
+                (mv) => `
+                <tr class="hover:bg-[#FAF6F0]/80">
+                  <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(mv.created_at) || 0}">${escapeHtml(formatDateTime(mv.created_at))}</td>
+                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
+                  <td class="py-3 px-3">
+                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
+                      mv.type === 'stock_in'
+                        ? 'bg-[#DCFCE7] text-[#15803D]'
+                        : mv.type === 'stock_out'
+                          ? 'bg-[#FEF3C7] text-[#B45309]'
+                          : 'bg-[#F3ECE1] text-[#3E2415]'
+                    }">${mv.type.toUpperCase().replace('_', ' ')}</span>
+                  </td>
+                  <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(mv.qty) || 0}">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
+                  <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(mv.stock_before) || 0}">${mv.stock_before}</td>
+                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(mv.stock_after) || 0}">${mv.stock_after}</td>
+                  <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                    ${
+                      mv.type === 'stock_out' && mv.reference_type === 'stock_out_manual'
+                        ? `<button data-edit="${mv.id}" class="mv-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                           <button data-del="${mv.id}" class="mv-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                        : '<span class="text-[11px] text-[#6E5849]">Otomatis</span>'
+                    }
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  refreshIcons();
+  enhanceContainerUI(container);
+
+  document.getElementById('whMoveTypeFilter')?.addEventListener('change', (e) => {
+    movementTypeFilter = e.target.value;
+    reload();
+  });
+
+  document.getElementById('whMovementsTable')?.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.mv-edit');
+    if (editBtn) {
+      const mv = moves.find((x) => String(x.id) === String(editBtn.dataset.edit));
+      if (mv) openEditStockOutModal(mv, reload);
+      return;
+    }
+    const delBtn = e.target.closest('.mv-del');
+    if (delBtn) {
+      const mv = moves.find((x) => String(x.id) === String(delBtn.dataset.del));
+      openConfirmDeleteModal({
+        title: 'Hapus Mutasi Stock Out',
+        message: `Menghapus mutasi Stock Out "${mv?.raw_material?.name || ''}" akan mengembalikan stok gudang.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/warehouse/stock-out/${delBtn.dataset.del}`, { method: 'DELETE' });
+          showToast('Mutasi Stock Out dihapus & stok dikembalikan.', 'success');
+          reload();
+        },
+      });
+    }
+  });
 }

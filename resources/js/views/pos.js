@@ -2,6 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { refreshIcons, store } from '../state.js';
+import { cleanupContainerUI, initSelect2 } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import {
   escapeHtml,
@@ -67,6 +68,7 @@ export function renderPosView(container) {
   const paidNum = pos.paidAmount === '' ? totals.grandTotal : Number(pos.paidAmount) || 0;
   const changeAmount = isCash ? Math.max(0, paidNum - totals.grandTotal) : 0;
 
+  cleanupContainerUI(container);
   container.innerHTML = `
     ${
       !hasShift
@@ -217,17 +219,19 @@ export function renderPosView(container) {
 
           <!-- Promo & Totals -->
           <div class="bg-white rounded-xl border border-[#E5DACB] p-3 space-y-2.5 text-xs">
-            <div class="flex gap-1.5 min-w-0">
-              <select id="posPromoSelect" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none">
-                <option value="">— Pilih Kode Promo —</option>
-                ${(store.promos || [])
-                  .filter((pr) => pr.is_active)
-                  .map(
-                    (pr) =>
-                      `<option value="${escapeHtml(pr.code)}" ${pos.promoCode.toUpperCase() === pr.code.toUpperCase() ? 'selected' : ''}>${escapeHtml(pr.code)} · ${escapeHtml(pr.name)}</option>`
-                  )
-                  .join('')}
-              </select>
+            <div class="flex gap-1.5 min-w-0 items-center">
+              <div class="flex-1 min-w-0">
+                <select id="posPromoSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none">
+                  <option value="">— Pilih Kode Promo —</option>
+                  ${(store.promos || [])
+                    .filter((pr) => pr.is_active)
+                    .map(
+                      (pr) =>
+                        `<option value="${escapeHtml(pr.code)}" ${pos.promoCode.toUpperCase() === pr.code.toUpperCase() ? 'selected' : ''}>${escapeHtml(pr.code)} · ${escapeHtml(pr.name)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
               <input id="posPromoInput" type="text" value="${escapeHtml(pos.promoCode)}" placeholder="Kode" class="w-20 shrink-0 px-2 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs uppercase font-finance outline-none" />
             </div>
 
@@ -313,6 +317,7 @@ export function renderPosView(container) {
   `;
 
   refreshIcons();
+  initSelect2(container);
 
   // Event bindings
   document.getElementById('posSearchInput')?.addEventListener('input', (e) => {

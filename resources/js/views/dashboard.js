@@ -1,6 +1,7 @@
 import Chart from 'chart.js/auto';
 import { apiFetch } from '../api.js';
 import { canSeeHpp, destroyAllCharts, refreshIcons, store } from '../state.js';
+import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
 import { escapeHtml, formatCompactRupiah, formatDateOnly, formatDateTime, formatRupiah, todayYmd } from '../utils/format.js';
 
 const dashFilter = {
@@ -32,6 +33,7 @@ if (!dashFilter.startDate) {
 
 export async function renderDashboardView(container) {
   destroyAllCharts();
+  cleanupContainerUI(container);
 
   const initialDates = `${dashFilter.startDate} — ${dashFilter.endDate}`;
   container.innerHTML = `
@@ -290,7 +292,7 @@ function paintDashboardData(data) {
           <button onclick="window.KlassiekApp.navigateTo('history')" class="text-xs font-semibold text-[#B87A3D] hover:text-[#9E652E]">Lihat Semua →</button>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[600px]">
+          <table class="w-full text-left border-collapse min-w-[600px]" data-dt-page-length="5">
             <thead>
               <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
                 <th class="py-3 pl-5 pr-3">Invoice</th>
@@ -302,27 +304,23 @@ function paintDashboardData(data) {
               </tr>
             </thead>
             <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-              ${
-                (data.recent_sales || []).length === 0
-                  ? '<tr><td colspan="6" class="py-10 text-center text-[#6E5849]">Belum ada transaksi pada periode ini.</td></tr>'
-                  : (data.recent_sales || [])
-                      .map(
-                        (s) => `
-                      <tr class="hover:bg-[#FAF6F0]/80">
-                        <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#3E2415]">${escapeHtml(s.invoice_no)}</td>
-                        <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(formatDateTime(s.created_at))}</td>
-                        <td class="py-3 px-3 font-medium text-[#3E2415]">${s.order_type === 'dine_in' ? `Dine-In${s.table_no ? ' · Meja ' + escapeHtml(s.table_no) : ''}` : 'Takeaway'}${s.customer_name ? ' (' + escapeHtml(s.customer_name) + ')' : ''}</td>
-                        <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.payment_method || s.payment_method_name || '-')}</td>
-                        <td class="py-3 px-3">
-                          <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${
-                            s.status === 'void' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#DCFCE7] text-[#15803D]'
-                          }">${s.status === 'void' ? 'VOID' : 'Selesai'}</span>
-                        </td>
-                        <td class="py-3 pl-3 pr-5 text-right font-finance font-bold text-[#3E2415]">${formatRupiah(s.grand_total)}</td>
-                      </tr>`
-                      )
-                      .join('')
-              }
+              ${(data.recent_sales || [])
+                .map(
+                  (s) => `
+                  <tr class="hover:bg-[#FAF6F0]/80">
+                    <td class="py-3 pl-5 pr-3 font-finance font-bold text-[#3E2415]">${escapeHtml(s.invoice_no)}</td>
+                    <td class="py-3 px-3 text-[#6E5849]" data-order="${Date.parse(s.created_at) || 0}">${escapeHtml(formatDateTime(s.created_at))}</td>
+                    <td class="py-3 px-3 font-medium text-[#3E2415]">${s.order_type === 'dine_in' ? `Dine-In${s.table_no ? ' · Meja ' + escapeHtml(s.table_no) : ''}` : 'Takeaway'}${s.customer_name ? ' (' + escapeHtml(s.customer_name) + ')' : ''}</td>
+                    <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.payment_method || s.payment_method_name || '-')}</td>
+                    <td class="py-3 px-3">
+                      <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${
+                        s.status === 'void' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#DCFCE7] text-[#15803D]'
+                      }">${s.status === 'void' ? 'VOID' : 'Selesai'}</span>
+                    </td>
+                    <td class="py-3 pl-3 pr-5 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(s.grand_total) || 0}">${formatRupiah(s.grand_total)}</td>
+                  </tr>`
+                )
+                .join('')}
             </tbody>
           </table>
         </div>
@@ -332,6 +330,7 @@ function paintDashboardData(data) {
 
   refreshIcons();
   initCharts(data);
+  initDataTables(body);
 }
 
 function createDiagonalHatchLatte() {
