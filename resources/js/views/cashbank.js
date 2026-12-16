@@ -177,6 +177,22 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
   const currentType = trx?.type || 'cash_out';
   const currentAccountId = trx ? (trx.type === 'cash_in' ? trx.to_account_id : trx.from_account_id) : accounts[0]?.id;
 
+  const coaCodesByType = {
+    cash_out: ['5201', '5202', '3102'],
+    cash_in: ['3101', '4201'],
+  };
+
+  const renderCategoryOptions = (type, selectedId) => {
+    const allowedCodes = coaCodesByType[type] || [];
+    const filtered = (categories || []).filter(
+      (c) => allowedCodes.includes(String(c.code)) || String(c.id) === String(selectedId)
+    );
+    const list = filtered.length ? filtered : (categories || []);
+    return list
+      .map((c) => `<option value="${c.id}" ${String(selectedId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`)
+      .join('');
+  };
+
   openModal(`
     <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
       <h3 class="font-bold text-base">${isEdit ? `Edit Transaksi Non-Kasir — ${escapeHtml(trx.trx_no)}` : 'Catat Transaksi Kas Non-Kasir'}</h3>
@@ -199,9 +215,7 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Kategori Akun Keuangan</label>
         <select name="coa_id" required class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
-          ${(categories || [])
-            .map((c) => `<option value="${c.id}" ${String(trx?.coa_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`)
-            .join('')}
+          ${renderCategoryOptions(currentType, trx?.coa_id)}
         </select>
         <p class="text-[10.5px] text-[#6E5849] mt-1">Penarikan profit pemilik gunakan <strong>3102 — Prive / Penarikan Pemilik</strong> agar tidak mengurangi Laba Bersih usaha.</p>
       </div>
@@ -228,7 +242,16 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
     </form>
   `);
 
-  document.getElementById('cbNonCashierModalForm')?.addEventListener('submit', async (e) => {
+  const formEl = document.getElementById('cbNonCashierModalForm');
+  const coaSelect = formEl?.querySelector('select[name="coa_id"]');
+  formEl?.querySelectorAll('input[name="type"]').forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      if (!coaSelect) return;
+      coaSelect.innerHTML = renderCategoryOptions(e.target.value, null);
+    });
+  });
+
+  formEl?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
     try {
