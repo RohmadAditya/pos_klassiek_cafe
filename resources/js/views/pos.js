@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, initSelect2 } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initAutoNumeric, initSelect2 } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import {
   escapeHtml,
@@ -290,7 +290,7 @@ export function renderPosView(container) {
                          <button type="button" data-cash-quick="100000" class="pos-cash-quick px-2 py-0.5 rounded bg-[#F3ECE1] text-[10.5px] font-bold text-[#3E2415]">100rb</button>
                        </div>
                      </div>
-                     <input id="posPaidInput" type="number" min="0" value="${pos.paidAmount === '' ? totals.grandTotal : pos.paidAmount}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+                     <input id="posPaidInput" type="text" inputmode="decimal" data-an="currency" value="${pos.paidAmount === '' ? totals.grandTotal : pos.paidAmount}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
                      <div class="flex justify-between font-semibold">
                        <span class="text-[#6E5849]">Kembalian</span>
                        <span id="posChangeLabel" class="font-finance font-bold text-[#15803D]">${formatRupiah(changeAmount)}</span>
@@ -318,6 +318,7 @@ export function renderPosView(container) {
 
   refreshIcons();
   initSelect2(container);
+  initAutoNumeric(container);
 
   // Event bindings
   document.getElementById('posSearchInput')?.addEventListener('input', (e) => {
@@ -417,10 +418,11 @@ export function renderPosView(container) {
   });
 
   document.getElementById('posPaidInput')?.addEventListener('input', (e) => {
-    pos.paidAmount = e.target.value;
+    const paidVal = getNumericValue(e.target, 0);
+    pos.paidAmount = e.target.value.trim() === '' ? '0' : String(paidVal);
     const lbl = document.getElementById('posChangeLabel');
     if (lbl) {
-      const chg = Math.max(0, (Number(pos.paidAmount) || 0) - totals.grandTotal);
+      const chg = Math.max(0, paidVal - totals.grandTotal);
       lbl.textContent = formatRupiah(chg);
     }
   });

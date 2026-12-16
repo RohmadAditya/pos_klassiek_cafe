@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -49,7 +49,7 @@ function openAccountModal(account, onDone) {
         !isEdit
           ? `<div>
                <label class="block font-bold text-[#3E2415] mb-1">Saldo Awal (Rp)</label>
-               <input name="current_balance" type="number" min="0" value="0" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" />
+               <input name="current_balance" type="text" inputmode="decimal" data-an="currency" value="0" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" />
              </div>`
           : `<label class="inline-flex items-center gap-2 font-semibold text-[#3E2415]">
                <input name="is_active" type="checkbox" ${account.is_active ? 'checked' : ''} class="accent-[#15803D]" /> Rekening Aktif
@@ -76,7 +76,7 @@ function openAccountModal(account, onDone) {
             name: f.name.value.trim(),
             account_type: f.account_type.value,
             account_number: f.account_number.value.trim() || null,
-            current_balance: Number(f.current_balance.value) || 0,
+            current_balance: getNumericValue(f.current_balance, 0),
           };
 
       const resp = await apiFetch(isEdit ? `/api/cash-bank/accounts/${account.id}` : '/api/cash-bank/accounts', {
@@ -136,7 +136,7 @@ function openTransferModal(trx, accounts, prefill, onDone) {
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Nominal Mutasi / Setor (Rp) *</label>
-        <input name="amount" type="number" min="1" required value="${amountVal}" placeholder="Contoh: 1500000" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />
+        <input name="amount" type="text" inputmode="decimal" data-an="currency" required value="${amountVal}" placeholder="Contoh: 1.500.000" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Catatan Referensi</label>
@@ -158,7 +158,7 @@ function openTransferModal(trx, accounts, prefill, onDone) {
         body: JSON.stringify({
           from_account_id: Number(f.from_account_id.value),
           to_account_id: Number(f.to_account_id.value),
-          amount: Number(f.amount.value),
+          amount: getNumericValue(f.amount, 0),
           description: f.description.value.trim() || null,
         }),
       });
@@ -229,7 +229,7 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Nominal (Rp) *</label>
-        <input name="amount" type="number" min="1" required value="${trx?.amount ?? ''}" placeholder="Contoh: 650000" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />
+        <input name="amount" type="text" inputmode="decimal" data-an="currency" required value="${trx?.amount ?? ''}" placeholder="Contoh: 650.000" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Keterangan *</label>
@@ -261,7 +261,7 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
           type: f.type.value,
           coa_id: Number(f.coa_id.value),
           account_id: Number(f.account_id.value),
-          amount: Number(f.amount.value),
+          amount: getNumericValue(f.amount, 0),
           description: f.description.value.trim(),
         }),
       });

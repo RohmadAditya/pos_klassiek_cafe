@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { outboxClear } from '../pwa/idb.js';
 import { applyBootstrapPayload, processOutboxSync } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime } from '../utils/format.js';
 
@@ -196,11 +196,11 @@ export async function renderSettingsView(container) {
           <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block font-bold mb-1">Modal Tetap Laci (Rp)</label>
-              <input name="default_drawer_float" type="number" min="0" value="${escapeHtml(settings.default_drawer_float || '300000')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+              <input name="default_drawer_float" type="text" inputmode="decimal" data-an="currency" value="${escapeHtml(settings.default_drawer_float || '300000')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
             </div>
             <div>
               <label class="block font-bold mb-1">Tarif Pajak PB1 (%)</label>
-              <input name="pb1_rate" type="number" min="0" max="50" step="0.5" value="${escapeHtml(settings.pb1_rate || '10')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+              <input name="pb1_rate" type="text" inputmode="decimal" data-an="decimal" data-an-max="50" value="${escapeHtml(settings.pb1_rate || '10')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
             </div>
             <div class="flex flex-col justify-center gap-2 pt-3">
               <label class="inline-flex items-center gap-2 font-semibold"><input name="pb1_enabled" type="checkbox" ${settings.pb1_enabled === '1' ? 'checked' : ''} class="accent-[#B87A3D]" /> Aktifkan PB1</label>
@@ -245,8 +245,8 @@ export async function renderSettingsView(container) {
           cafe_phone: f.cafe_phone.value.trim(),
           receipt_footer: f.receipt_footer.value.trim(),
           printer_mode: f.printer_mode.value,
-          default_drawer_float: Number(f.default_drawer_float.value) || 0,
-          pb1_rate: Number(f.pb1_rate.value) || 0,
+          default_drawer_float: getNumericValue(f.default_drawer_float, 0),
+          pb1_rate: getNumericValue(f.pb1_rate, 0),
           pb1_enabled: f.pb1_enabled.checked,
           auto_print: f.auto_print.checked,
         }),

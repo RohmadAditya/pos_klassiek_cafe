@@ -3,7 +3,7 @@ import { buildShiftZReportLines } from '../pos/printer58mm.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
 
@@ -30,7 +30,7 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Modal Awal Laci (Rp) *</label>
-        <input id="openCashInput" name="opening_cash" type="number" min="0" required value="${defaultFloat}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+        <input id="openCashInput" name="opening_cash" type="text" inputmode="decimal" data-an="currency" required value="${defaultFloat}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Catatan Buka Shift (Opsional)</label>
@@ -46,7 +46,7 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
   document.getElementById('useSystemDrawerBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('openCashInput');
     if (inp) {
-      inp.value = String(drawerBalance);
+      setNumericValue(inp, drawerBalance);
       showToast(`Modal awal diisi sesuai Saldo Laci Sistem (${formatRupiah(drawerBalance)}).`, 'info');
     }
   });
@@ -57,7 +57,7 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
     const clientUuid = generateUuid();
     const payload = {
       client_uuid: clientUuid,
-      opening_cash: Number(f.opening_cash.value) || 0,
+      opening_cash: getNumericValue(f.opening_cash, 0),
       notes: f.notes.value.trim() || null,
       opened_at: new Date().toISOString(),
     };
@@ -143,7 +143,7 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
 
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Total Uang Fisik Aktual di Laci (Rp) *</label>
-        <input id="closeActualCashInput" name="actual_cash" type="number" min="0" required value="${active.expected_cash}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-base text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+        <input id="closeActualCashInput" name="actual_cash" type="text" inputmode="decimal" data-an="currency" required value="${active.expected_cash}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-base text-[#3E2415] outline-none focus:border-[#B87A3D]" />
         <p id="closeDiscrepancyHint" class="mt-1.5 text-[11.5px] font-semibold text-[#15803D]">Selisih: Rp 0 (Pas)</p>
       </div>
       <div>
@@ -161,7 +161,7 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
   const hint = document.getElementById('closeDiscrepancyHint');
   if (actualInput && hint) {
     actualInput.addEventListener('input', () => {
-      const diff = (Number(actualInput.value) || 0) - Number(active.expected_cash || 0);
+      const diff = getNumericValue(actualInput, 0) - Number(active.expected_cash || 0);
       if (diff === 0) {
         hint.className = 'mt-1.5 text-[11.5px] font-semibold text-[#15803D]';
         hint.textContent = 'Selisih: Rp 0 (Pas)';
@@ -178,7 +178,7 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
   document.getElementById('closeShiftModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const actualCash = Number(f.actual_cash.value) || 0;
+    const actualCash = getNumericValue(f.actual_cash, 0);
     const notes = f.notes.value.trim() || null;
 
     if (store.isOnline && active.id) {

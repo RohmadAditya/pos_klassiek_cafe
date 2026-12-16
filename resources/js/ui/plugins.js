@@ -1,4 +1,5 @@
 import $ from './jquery-global.js';
+import AutoNumeric from 'autonumeric';
 import DataTable from 'datatables.net-dt';
 import select2Factory from 'select2';
 
@@ -183,20 +184,156 @@ export function initSelect2(root = document, defaultOptions = {}) {
   });
 }
 
+const AN_BASE_OPTIONS = {
+  digitGroupSeparator: '.',
+  decimalCharacter: ',',
+  decimalCharacterAlternative: '.',
+  modifyValueOnWheel: false,
+  emptyInputBehavior: 'null',
+  minimumValue: '0',
+};
+
+const AN_PRESETS = {
+  currency: {
+    ...AN_BASE_OPTIONS,
+    decimalPlaces: 0,
+  },
+  qty: {
+    ...AN_BASE_OPTIONS,
+    decimalPlaces: 3,
+    allowDecimalPadding: false,
+  },
+  decimal: {
+    ...AN_BASE_OPTIONS,
+    decimalPlaces: 2,
+    allowDecimalPadding: false,
+  },
+  integer: {
+    ...AN_BASE_OPTIONS,
+    decimalPlaces: 0,
+  },
+};
+
+function resolveAutoNumericPreset(el) {
+  const mode = el.dataset.an;
+  if (mode && AN_PRESETS[mode]) {
+    return { ...AN_PRESETS[mode] };
+  }
+  const step = el.getAttribute('step') || '';
+  if (step === '0.001' || step === '0.01') {
+    return { ...AN_PRESETS.qty };
+  }
+  if (step.includes('.')) {
+    return { ...AN_PRESETS.decimal };
+  }
+  return { ...AN_PRESETS.currency };
+}
+
 /**
- * Convenience helper to initialize both DataTables and Select2 inside a container.
+ * Destroy all active AutoNumeric instances inside a root container before DOM replacement.
+ */
+export function destroyAutoNumeric(root = document) {
+  const scope = root || document;
+  scope.querySelectorAll('input[data-an], input[data-an-init="1"]').forEach((el) => {
+    try {
+      if (AutoNumeric.isManagedByAutoNumeric(el)) {
+        AutoNumeric.getAutoNumericElement(el).remove();
+      }
+      delete el.dataset.anInit;
+    } catch (_) {}
+  });
+}
+
+/**
+ * Initialize AutoNumeric on all `[data-an]` and `input[type="number"]` elements inside a container.
+ */
+export function initAutoNumeric(root = document) {
+  const scope = root || document;
+  const instances = [];
+
+  scope.querySelectorAll('input[data-an], input[type="number"]:not([data-an-skip])').forEach((el) => {
+    if (AutoNumeric.isManagedByAutoNumeric(el)) return;
+
+    if (el.type === 'number') {
+      el.type = 'text';
+    }
+    if (!el.getAttribute('inputmode')) {
+      el.setAttribute('inputmode', 'decimal');
+    }
+
+    const options = resolveAutoNumericPreset(el);
+    const minAttr = el.getAttribute('data-an-min');
+    const maxAttr = el.getAttribute('data-an-max') ?? el.getAttribute('max');
+    if (minAttr !== null && minAttr !== '') {
+      options.minimumValue = String(minAttr);
+    }
+    if (maxAttr !== null && maxAttr !== '') {
+      options.maximumValue = String(maxAttr);
+    }
+
+    const initialValue = el.value;
+    const instance = new AutoNumeric(el, initialValue !== '' ? initialValue : null, options);
+    el.dataset.anInit = '1';
+    instances.push(instance);
+  });
+
+  return instances;
+}
+
+/**
+ * Read raw numeric value from an AutoNumeric-managed input (or plain input/selector).
+ */
+export function getNumericValue(target, fallback = 0) {
+  const el = typeof target === 'string' ? document.querySelector(target) : target;
+  if (!el) return fallback;
+
+  try {
+    if (AutoNumeric.isManagedByAutoNumeric(el)) {
+      const num = AutoNumeric.getAutoNumericElement(el).getNumber();
+      return num === null || Number.isNaN(num) ? fallback : num;
+    }
+  } catch (_) {}
+
+  const raw = String(el.value ?? '').trim();
+  if (!raw) return fallback;
+  const normalized = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw;
+  const parsed = Number(normalized);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+/**
+ * Programmatically set a numeric value on an AutoNumeric-managed input (or plain input).
+ */
+export function setNumericValue(target, value) {
+  const el = typeof target === 'string' ? document.querySelector(target) : target;
+  if (!el) return;
+
+  try {
+    if (AutoNumeric.isManagedByAutoNumeric(el)) {
+      AutoNumeric.getAutoNumericElement(el).set(value === '' || value === null || value === undefined ? null : value);
+      return;
+    }
+  } catch (_) {}
+
+  el.value = value ?? '';
+}
+
+/**
+ * Convenience helper to initialize DataTables, Select2, and AutoNumeric inside a container.
  */
 export function enhanceContainerUI(root = document) {
   initDataTables(root);
   initSelect2(root);
+  initAutoNumeric(root);
 }
 
 /**
- * Convenience helper to destroy both Select2 and DataTables inside a container.
+ * Convenience helper to destroy AutoNumeric, Select2, and DataTables inside a container.
  */
 export function cleanupContainerUI(root = document) {
+  destroyAutoNumeric(root);
   destroySelect2(root);
   destroyDataTables(root);
 }
 
-export { $, DataTable };
+export { $, AutoNumeric, DataTable };

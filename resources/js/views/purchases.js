@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -119,8 +119,8 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                                .join('')}
                            </select>
                          </div>
-                         <input data-pur-qty="${idx}" type="number" step="0.001" min="0.001" value="${row.qty}" placeholder="Qty" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
-                         <input data-pur-cost="${idx}" type="number" min="0" value="${row.unit_cost}" placeholder="Harga/satuan" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
+                         <input data-pur-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${row.qty}" placeholder="Qty" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
+                         <input data-pur-cost="${idx}" type="text" inputmode="decimal" data-an="currency" value="${row.unit_cost}" placeholder="Harga/satuan" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
                          <button type="button" data-pur-rm="${idx}" class="col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                        </div>`
                      )
@@ -135,7 +135,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                </div>`
             : `<div>
                  <label class="block font-bold text-[#3E2415] mb-1">Nominal Pengeluaran (Rp) *</label>
-                 <input id="purModalTotalInput" name="total_amount" type="number" min="1" required value="${state.totalAmount}" placeholder="Contoh: 75000" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm outline-none focus:border-[#B87A3D]" />
+                 <input id="purModalTotalInput" name="total_amount" type="text" inputmode="decimal" data-an="currency" required value="${state.totalAmount}" placeholder="Contoh: 75.000" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm outline-none focus:border-[#B87A3D]" />
                </div>`
         }
 
@@ -161,7 +161,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
       const acc = document.getElementById('purModalAccountSelect');
       if (acc) state.cashBankAccountId = acc.value;
       const tot = document.getElementById('purModalTotalInput');
-      if (tot) state.totalAmount = tot.value;
+      if (tot) state.totalAmount = tot.value.trim() === '' ? '' : getNumericValue(tot, 0);
       const notes = document.getElementById('purModalNotesInput');
       if (notes) state.expenseNotes = notes.value;
     };
@@ -202,14 +202,14 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
 
     dialog?.querySelectorAll('[data-pur-qty]').forEach((inp) => {
       inp.addEventListener('input', (e) => {
-        state.items[Number(inp.dataset.purQty)].qty = Number(e.target.value) || 0;
+        state.items[Number(inp.dataset.purQty)].qty = getNumericValue(e.target, 0);
         refreshTotal();
       });
     });
 
     dialog?.querySelectorAll('[data-pur-cost]').forEach((inp) => {
       inp.addEventListener('input', (e) => {
-        state.items[Number(inp.dataset.purCost)].unit_cost = Number(e.target.value) || 0;
+        state.items[Number(inp.dataset.purCost)].unit_cost = getNumericValue(e.target, 0);
         refreshTotal();
       });
     });
@@ -248,7 +248,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
           unit_cost: Number(i.unit_cost) || 0,
         }));
       } else {
-        payload.total_amount = Number(f.total_amount.value) || 0;
+        payload.total_amount = getNumericValue(f.total_amount, 0);
       }
 
       try {

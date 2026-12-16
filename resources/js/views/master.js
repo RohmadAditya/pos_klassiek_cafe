@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { precacheProductImages } from '../pwa/sync.js';
 import { canSeeHpp, hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initDataTables } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg } from '../utils/format.js';
 import { compressProductImage } from '../utils/image-compressor.js';
@@ -514,7 +514,7 @@ function openProductModal(product, categories, onDone) {
         </div>
         <div>
           <label class="block font-bold text-[#3E2415] mb-1">Harga Jual (Rp) *</label>
-          <input id="mpPriceInput" name="price" type="number" min="0" required value="${product?.price ?? ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
+          <input id="mpPriceInput" name="price" type="text" inputmode="decimal" data-an="currency" required value="${product?.price ?? ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
         </div>
       </div>
 
@@ -523,7 +523,7 @@ function openProductModal(product, categories, onDone) {
           ? `<div class="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB]">
                <div>
                  <label class="block font-bold text-[#3E2415] mb-1">Harga HPP (Modal) *</label>
-                 <input id="mpHppInput" name="hpp_price" type="number" min="0" required value="${product?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+                 <input id="mpHppInput" name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${product?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
                </div>
                <div class="flex flex-col justify-center">
                  <span class="text-[11px] text-[#6E5849]">Estimasi Margin Kotor:</span>
@@ -567,8 +567,8 @@ function openProductModal(product, categories, onDone) {
     const prEl = document.getElementById('mpPriceInput');
     const mEl = document.getElementById('mpMarginPreview');
     if (hppEl && prEl && mEl) {
-      const p = Number(prEl.value) || 0;
-      const h = Number(hppEl.value) || 0;
+      const p = getNumericValue(prEl, 0);
+      const h = getNumericValue(hppEl, 0);
       const mg = p - h;
       const pct = p > 0 ? ((mg / p) * 100).toFixed(1) : '0.0';
       mEl.textContent = `${formatRupiah(mg)} (${pct}%)`;
@@ -603,8 +603,8 @@ function openProductModal(product, categories, onDone) {
     fd.append('name', f.name.value.trim());
     fd.append('sku', f.sku.value.trim());
     fd.append('category_id', f.category_id.value);
-    fd.append('price', f.price.value);
-    if (showHpp && f.hpp_price) fd.append('hpp_price', f.hpp_price.value);
+    fd.append('price', String(getNumericValue(f.price, 0)));
+    if (showHpp && f.hpp_price) fd.append('hpp_price', String(getNumericValue(f.hpp_price, 0)));
     fd.append('has_variants', f.has_variants.checked ? '1' : '0');
     fd.append('is_available', f.is_available.checked ? '1' : '0');
     if (compressedFile) fd.append('image', compressedFile);
@@ -631,7 +631,7 @@ function openCategoryModal(item, onDone) {
       <div><label class="block font-bold mb-1">Nama Kategori *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="block font-bold mb-1">Warna Label</label><input name="badge_color" type="color" value="${escapeHtml(item?.badge_color || '#B87A3D')}" class="w-full h-9 rounded-xl border border-[#E5DACB]" /></div>
-        <div><label class="block font-bold mb-1">Urutan Tampil</label><input name="sort_order" type="number" value="${item?.sort_order ?? 1}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+        <div><label class="block font-bold mb-1">Urutan Tampil</label><input name="sort_order" type="text" inputmode="decimal" data-an="integer" value="${item?.sort_order ?? 1}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       </div>
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
     </form>`);
@@ -640,7 +640,7 @@ function openCategoryModal(item, onDone) {
     try {
       await apiFetch(item ? `/api/master/categories/${item.id}` : '/api/master/categories', {
         method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({ name: e.target.name.value.trim(), badge_color: e.target.badge_color.value, sort_order: Number(e.target.sort_order.value) || 0 }),
+        body: JSON.stringify({ name: e.target.name.value.trim(), badge_color: e.target.badge_color.value, sort_order: getNumericValue(e.target.sort_order, 0) }),
       });
       closeModal();
       showToast('Kategori disimpan.', 'success');
@@ -660,8 +660,8 @@ function openAddonModal(item, onDone) {
     <form id="mAddonForm" class="p-6 space-y-3 text-xs">
       <div><label class="block font-bold mb-1">Nama Add-On *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       <div class="grid grid-cols-2 gap-3">
-        <div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="number" min="0" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Harga Jual Tambahan</label><input name="sell_price" type="number" min="0" required value="${item?.sell_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Jual Tambahan</label><input name="sell_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.sell_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
@@ -673,8 +673,8 @@ function openAddonModal(item, onDone) {
         method: item ? 'PUT' : 'POST',
         body: JSON.stringify({
           name: e.target.name.value.trim(),
-          hpp_price: Number(e.target.hpp_price.value) || 0,
-          sell_price: Number(e.target.sell_price.value) || 0,
+          hpp_price: getNumericValue(e.target.hpp_price, 0),
+          sell_price: getNumericValue(e.target.sell_price, 0),
           is_active: e.target.is_active.checked,
         }),
       });
@@ -700,9 +700,9 @@ function openRawMaterialModal(item, onDone) {
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       <div class="grid grid-cols-3 gap-2">
-        ${!item ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="number" step="0.001" min="0" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
-        <div><label class="block font-bold mb-1">Batas Min *</label><input name="min_stock" type="number" step="0.001" min="0" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Harga Beli *</label><input name="last_buy_price" type="number" min="0" required value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        ${!item ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="text" inputmode="decimal" data-an="qty" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
+        <div><label class="block font-bold mb-1">Batas Min *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Beli *</label><input name="last_buy_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
     </form>`);
@@ -713,10 +713,10 @@ function openRawMaterialModal(item, onDone) {
       code: f.code.value.trim(),
       name: f.name.value.trim(),
       unit: f.unit.value.trim(),
-      min_stock: Number(f.min_stock.value) || 0,
-      last_buy_price: Number(f.last_buy_price.value) || 0,
+      min_stock: getNumericValue(f.min_stock, 0),
+      last_buy_price: getNumericValue(f.last_buy_price, 0),
     };
-    if (!item && f.current_stock) payload.current_stock = Number(f.current_stock.value) || 0;
+    if (!item && f.current_stock) payload.current_stock = getNumericValue(f.current_stock, 0);
     try {
       await apiFetch(item ? `/api/master/raw-materials/${item.id}` : '/api/master/raw-materials', {
         method: item ? 'PUT' : 'POST',
@@ -744,8 +744,8 @@ function openPromoModal(item, onDone) {
       </div>
       <div class="grid grid-cols-3 gap-2">
         <div><label class="block font-bold mb-1">Tipe</label><select name="discount_type" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]"><option value="percentage" ${item?.discount_type === 'percentage' ? 'selected' : ''}>Persentase (%)</option><option value="fixed" ${item?.discount_type === 'fixed' ? 'selected' : ''}>Nominal (Rp)</option></select></div>
-        <div><label class="block font-bold mb-1">Nilai *</label><input name="discount_value" type="number" min="0" required value="${item?.discount_value ?? 10}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Min Belanja</label><input name="min_purchase" type="number" min="0" value="${item?.min_purchase ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Nilai *</label><input name="discount_value" type="text" inputmode="decimal" data-an="decimal" required value="${item?.discount_value ?? 10}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Min Belanja</label><input name="min_purchase" type="text" inputmode="decimal" data-an="currency" value="${item?.min_purchase ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="block font-bold mb-1">Berlaku Dari</label><input name="valid_from" type="date" value="${item?.valid_from || ''}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
@@ -764,8 +764,8 @@ function openPromoModal(item, onDone) {
           code: f.code.value.trim().toUpperCase(),
           name: f.name.value.trim(),
           discount_type: f.discount_type.value,
-          discount_value: Number(f.discount_value.value) || 0,
-          min_purchase: Number(f.min_purchase.value) || 0,
+          discount_value: getNumericValue(f.discount_value, 0),
+          min_purchase: getNumericValue(f.min_purchase, 0),
           valid_from: f.valid_from.value || null,
           valid_until: f.valid_until.value || null,
           is_active: f.is_active.checked,

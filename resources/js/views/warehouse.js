@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -59,7 +59,7 @@ function openCreateStockOutModal(materials, preselectedId = '', onDone) {
                       .join('')}
                   </select>
                 </div>
-                <input data-so-qty="${idx}" type="number" step="0.001" min="0.001" value="${escapeHtml(row.qty)}" placeholder="Qty" class="col-span-4 px-3 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none" />
+                <input data-so-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${escapeHtml(row.qty)}" placeholder="Qty" class="col-span-4 px-3 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none" />
                 <button type="button" data-so-rm="${idx}" class="col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
               </div>`
             )
@@ -89,7 +89,7 @@ function openCreateStockOutModal(materials, preselectedId = '', onDone) {
     );
     dialog?.querySelectorAll('[data-so-qty]').forEach((i) =>
       i.addEventListener('input', (e) => {
-        rows[Number(i.dataset.soQty)].qty = e.target.value;
+        rows[Number(i.dataset.soQty)].qty = e.target.value.trim() === '' ? '' : getNumericValue(e.target, 0);
       })
     );
     dialog?.querySelectorAll('[data-so-rm]').forEach((b) =>
@@ -158,7 +158,7 @@ function openEditStockOutModal(mv, onDone) {
     <form id="whEditStockOutForm" class="p-6 space-y-3.5 text-xs">
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Kuantitas Diambil (${escapeHtml(mv.raw_material?.unit || '')}) *</label>
-        <input name="qty" type="number" step="0.001" min="0.001" required value="${mv.qty}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
+        <input name="qty" type="text" inputmode="decimal" data-an="qty" required value="${mv.qty}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold" />
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Keterangan</label>
@@ -177,7 +177,7 @@ function openEditStockOutModal(mv, onDone) {
       const resp = await apiFetch(`/api/warehouse/stock-out/${mv.id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          qty: Number(e.target.qty.value),
+          qty: getNumericValue(e.target.qty, 0),
           notes: e.target.notes.value.trim() || null,
         }),
       });
@@ -203,8 +203,8 @@ function openRawMaterialEditModal(item, onDone) {
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item.name)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       <div class="grid grid-cols-2 gap-3">
-        <div><label class="block font-bold mb-1">Batas Minimum *</label><input name="min_stock" type="number" step="0.001" min="0" required value="${item.min_stock}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Harga Beli Terakhir *</label><input name="last_buy_price" type="number" min="0" required value="${item.last_buy_price}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Batas Minimum *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item.min_stock}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Harga Beli Terakhir *</label><input name="last_buy_price" type="text" inputmode="decimal" data-an="currency" required value="${item.last_buy_price}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
         <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
@@ -223,8 +223,8 @@ function openRawMaterialEditModal(item, onDone) {
           code: f.code.value.trim(),
           name: f.name.value.trim(),
           unit: f.unit.value.trim(),
-          min_stock: Number(f.min_stock.value) || 0,
-          last_buy_price: Number(f.last_buy_price.value) || 0,
+          min_stock: getNumericValue(f.min_stock, 0),
+          last_buy_price: getNumericValue(f.last_buy_price, 0),
         }),
       });
       closeModal();
@@ -316,7 +316,7 @@ function openOpnameDetailModal(opname, onDone) {
                   <td class="py-2.5 px-3 text-right">
                     ${
                       isDraft
-                        ? `<input data-op-item="${item.raw_material_id}" type="number" step="0.001" min="0" value="${item.physical_stock}" class="op-phys-input w-28 text-right px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />`
+                        ? `<input data-op-item="${item.raw_material_id}" type="text" inputmode="decimal" data-an="qty" value="${item.physical_stock}" class="op-phys-input w-28 text-right px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold outline-none focus:border-[#B87A3D]" />`
                         : `<span class="font-finance font-bold">${item.physical_stock}</span>`
                     }
                   </td>
@@ -348,7 +348,7 @@ function openOpnameDetailModal(opname, onDone) {
   const dialog = document.getElementById('modalDialog');
   dialog?.addEventListener('input', (e) => {
     const inp = e.target.closest('.op-phys-input');
-    if (inp) draftValues.set(Number(inp.dataset.opItem), Number(inp.value) || 0);
+    if (inp) draftValues.set(Number(inp.dataset.opItem), getNumericValue(inp, 0));
   });
 
   const gatherPayload = () => ({
