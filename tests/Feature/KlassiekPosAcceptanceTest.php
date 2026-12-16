@@ -387,6 +387,14 @@ class KlassiekPosAcceptanceTest extends TestCase
         $shift = $this->getJson('/api/shifts/current')->assertOk()->json('active_shift');
         $this->assertEquals(225000, $shift['expected_cash']); // 300,000 - 75,000
 
+        $stockInList = $this->getJson('/api/purchases?expense_type=raw_material_stock')->assertOk()->json('purchases');
+        $this->assertCount(1, $stockInList);
+        $this->assertSame('raw_material_stock', $stockInList[0]['expense_type']);
+
+        $nonStockList = $this->getJson('/api/purchases?expense_type=operational_petty_cash')->assertOk()->json('purchases');
+        $this->assertCount(1, $nonStockList);
+        $this->assertSame('operational_petty_cash', $nonStockList[0]['expense_type']);
+
         Sanctum::actingAs($this->owner);
         $pl = $this->getJson('/api/reports/profit-loss')->assertOk()->json();
         $this->assertEquals(75000, $pl['petty_cash_expenses']);
@@ -574,12 +582,18 @@ class KlassiekPosAcceptanceTest extends TestCase
         // Standalone Web Route RBAC checks
         $this->actingAs($this->kasir);
         $this->get('/gudang/stock-out')->assertOk();
+        $this->get('/gudang/stock-in')->assertStatus(403);
+        $this->get('/operasional-non-stock')->assertStatus(403);
+        $this->get('/pembelian')->assertStatus(403);
         $this->get('/gudang/opname')->assertStatus(403);
         $this->get('/gudang/mutasi')->assertStatus(403);
         $this->get('/kas-bank/non-kasir')->assertStatus(403);
         $this->get('/pengguna')->assertStatus(403);
 
         $this->actingAs($this->spv);
+        $this->get('/gudang/stock-in')->assertOk();
+        $this->get('/operasional-non-stock')->assertOk();
+        $this->get('/pembelian')->assertOk();
         $this->get('/gudang/opname')->assertOk();
         $this->get('/gudang/mutasi')->assertOk();
         $this->get('/kas-bank/mutasi')->assertOk();
@@ -587,6 +601,8 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->get('/pengguna')->assertStatus(403);
 
         $this->actingAs($this->owner);
+        $this->get('/gudang/stock-in')->assertOk();
+        $this->get('/operasional-non-stock')->assertOk();
         $this->get('/kas-bank/non-kasir')->assertOk();
         $this->get('/pengguna')->assertOk();
 

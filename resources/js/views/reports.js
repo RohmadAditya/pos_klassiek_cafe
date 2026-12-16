@@ -16,7 +16,7 @@ const REPORT_CARDS = [
   {
     id: 'profit-loss',
     title: 'Laporan Laba Rugi (Profit & Loss)',
-    desc: 'Pendapatan bersih, beban HPP snapshot, Petty Cash, beban operasional & laba bersih tanpa beban ganda.',
+    desc: 'Pendapatan bersih, beban HPP snapshot, Operasional Non-Stock, beban operasional & laba bersih tanpa beban ganda.',
     icon: 'trending-up',
     restricted: true,
   },
@@ -210,14 +210,14 @@ export async function renderReportsView(container) {
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Total HPP Produk & Add-On Terjual (Snapshot)</span><span class="font-finance">-${formatRupiah(d.total_cogs)}</span></div>
             <div class="flex justify-between py-2 bg-[#DCFCE7] px-3 rounded-xl font-bold text-[#15803D]"><span>Laba Kotor (Gross Profit)</span><span class="font-finance">${formatRupiah(d.gross_profit)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(+) Pendapatan Lain-Lain (4201)</span><span class="font-finance">${formatRupiah(d.other_income)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Beban Operasional Non-Stok / Petty Cash (5201)</span><span class="font-finance">-${formatRupiah(d.petty_cash_expenses)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Beban Operasional Non-Stock (5201)</span><span class="font-finance">-${formatRupiah(d.petty_cash_expenses)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Beban Utilitas, Gaji & Umum (5202)</span><span class="font-finance">-${formatRupiah(d.utility_salary_rent)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(-/+) Selisih Kas Shift & Stok Opname (5203)</span><span class="font-finance">${formatRupiah(-d.inventory_and_shift_variance)}</span></div>
             <div class="flex justify-between py-3 bg-[#3E2415] text-[#FAF6F0] px-4 rounded-xl text-sm font-bold">
               <span>Laba Bersih Operasional (Net Operating Profit)</span>
               <span class="font-finance text-[#B87A3D]">${formatRupiah(d.net_operating_profit)}</span>
             </div>
-            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Pembelian bahan baku gudang (1201), Mutasi Setor Kas, dan Prive Pemilik (3102) tidak mengurangi Laba Bersih Operasional.</p>
+            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Stock In Bahan Baku gudang (1201), Mutasi Setor Kas, dan Prive Pemilik (3102) tidak mengurangi Laba Bersih Operasional.</p>
           </div>
         </div>`;
     } else if (store.reportType === 'cash-flow') {
@@ -228,7 +228,7 @@ export async function renderReportsView(container) {
             <h3 class="font-bold text-sm text-[#3E2415] border-b border-[#E5DACB] pb-2">Kanal Kas Laci Tunai (1101)</h3>
             <div class="flex justify-between"><span>Penjualan POS Tunai</span><span class="font-finance font-bold text-[#15803D]">+${formatRupiah(d.drawer_channel?.sales_in || 0)}</span></div>
             <div class="flex justify-between"><span>Pemasukan Non-Kasir Laci</span><span class="font-finance">+${formatRupiah(d.drawer_channel?.non_cashier_in || 0)}</span></div>
-            <div class="flex justify-between text-[#B91C1C]"><span>Pembelian & Petty Cash Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.purchases_out || 0)}</span></div>
+            <div class="flex justify-between text-[#B91C1C]"><span>Stock In & Operasional Non-Stock Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.purchases_out || 0)}</span></div>
             <div class="flex justify-between text-[#B91C1C]"><span>Pengeluaran Non-Kasir Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.non_cashier_out || 0)}</span></div>
           </div>
           ${

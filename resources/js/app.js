@@ -35,7 +35,7 @@ import { renderHistoryView } from './views/history.js';
 import { renderLoginView } from './views/login.js';
 import { renderMasterSectionView } from './views/master.js';
 import { renderPosView } from './views/pos.js';
-import { renderPurchasesView } from './views/purchases.js';
+import { renderNonStockPurchasesView, renderStockInPurchasesView } from './views/purchases.js';
 import { renderReportsView } from './views/reports.js';
 import { renderActivityLogView, renderSettingsView, renderUsersView } from './views/settings.js';
 import { renderShiftView } from './views/shift.js';
@@ -66,6 +66,7 @@ function isViewAllowed(view) {
 
 function normalizeTargetView(target) {
   if (!target || target === 'default') return defaultViewForUser(store.user);
+  if (target === 'purchases') return 'purchases-stock-in';
   if (target === 'master') return 'master-products';
   if (target.startsWith('master:')) {
     const sec = target.split(':')[1] || 'products';
@@ -124,8 +125,11 @@ function renderCurrentView() {
     case 'shift':
       renderShiftView(main);
       break;
-    case 'purchases':
-      renderPurchasesView(main);
+    case 'purchases-stock-in':
+      renderStockInPurchasesView(main);
+      break;
+    case 'purchases-non-stock':
+      renderNonStockPurchasesView(main);
       break;
     case 'warehouse':
       renderWarehouseStockView(main);

@@ -4,12 +4,14 @@ import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
-function openPurchaseModal(purchase, accounts, rawMaterials, suppliers, onDone) {
+function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials, suppliers, onDone) {
   const isEdit = Boolean(purchase);
+  const expenseType = purchase?.expense_type || defaultExpenseType || 'raw_material_stock';
+  const isRaw = expenseType === 'raw_material_stock';
   const centralAccounts = accounts.filter((a) => a.account_type !== 'cash_drawer');
 
   const state = {
-    expenseType: purchase?.expense_type || 'raw_material_stock',
+    expenseType,
     fundingSource: purchase?.funding_source || 'cash_drawer',
     cashBankAccountId: purchase?.cash_bank_account_id || (centralAccounts[0]?.id ?? ''),
     supplierId: purchase?.supplier_id || '',
@@ -26,29 +28,27 @@ function openPurchaseModal(purchase, accounts, rawMaterials, suppliers, onDone) 
   };
 
   const renderFormModal = () => {
-    const isRaw = state.expenseType === 'raw_material_stock';
+    const modalTitle = isRaw
+      ? isEdit
+        ? `Edit Nota Stock In — ${escapeHtml(purchase.purchase_no)}`
+        : 'Catat Stock In Bahan Baku'
+      : isEdit
+        ? `Edit Operasional Non-Stock — ${escapeHtml(purchase.purchase_no)}`
+        : 'Catat Operasional Non-Stock';
+    const modalSubtitle = isRaw
+      ? 'Pembelian bahan baku otomatis menambah stok gudang (Stock In).'
+      : 'Pengeluaran operasional non-stok tercatat langsung sebagai Beban Operasional (5201).';
+
     openModal(
       `
       <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between shrink-0">
         <div>
-          <h3 class="font-bold text-base">${isEdit ? `Edit Nota — ${escapeHtml(purchase.purchase_no)}` : 'Catat Nota Pengeluaran / Pembelian'}</h3>
-          <p class="text-[11px] text-[#E5DACB]/80">Pembelian bahan memicu Stock In; Petty Cash tercatat sebagai Beban Operasional.</p>
+          <h3 class="font-bold text-base">${modalTitle}</h3>
+          <p class="text-[11px] text-[#E5DACB]/80">${modalSubtitle}</p>
         </div>
         <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="purchaseModalForm" class="p-6 space-y-4 text-xs overflow-y-auto">
-        <div>
-          <label class="block font-bold text-[#3E2415] mb-1.5">Kategori Pengeluaran</label>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" data-exp-type="raw_material_stock" class="pur-type-btn py-2 px-3 rounded-xl border font-semibold ${
-              isRaw ? 'bg-[#3E2415] border-[#3E2415] text-white' : 'bg-[#FAF6F0] border-[#E5DACB] text-[#6E5849]'
-            }">Bahan Baku (Stock In)</button>
-            <button type="button" data-exp-type="operational_petty_cash" class="pur-type-btn py-2 px-3 rounded-xl border font-semibold ${
-              !isRaw ? 'bg-[#B87A3D] border-[#B87A3D] text-white' : 'bg-[#FAF6F0] border-[#E5DACB] text-[#6E5849]'
-            }">Operasional Non-Stok (Petty Cash)</button>
-          </div>
-        </div>
-
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-bold text-[#3E2415] mb-1">Sumber Dana</label>
@@ -127,27 +127,27 @@ function openPurchaseModal(purchase, accounts, rawMaterials, suppliers, onDone) 
                      .join('')}
                  </div>
                  <div class="p-3 rounded-xl bg-[#F3ECE1] flex justify-between font-bold text-[#3E2415]">
-                   <span>Total Nota Pembelian</span>
+                   <span>Total Nota Stock In</span>
                    <span id="purModalTotalPreview" class="font-finance">${formatRupiah(
                      state.items.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.unit_cost) || 0), 0)
                    )}</span>
                  </div>
                </div>`
             : `<div>
-                 <label class="block font-bold text-[#3E2415] mb-1">Nominal Pengeluaran Petty Cash (Rp) *</label>
+                 <label class="block font-bold text-[#3E2415] mb-1">Nominal Pengeluaran (Rp) *</label>
                  <input id="purModalTotalInput" name="total_amount" type="number" min="1" required value="${state.totalAmount}" placeholder="Contoh: 75000" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm outline-none focus:border-[#B87A3D]" />
                </div>`
         }
 
         <div>
           <label class="block font-bold text-[#3E2415] mb-1">${isRaw ? 'Catatan Nota (Opsional)' : 'Deskripsi Pengeluaran (Wajib, cth: Gas LPG & Es Batu) *'}</label>
-          <input id="purModalNotesInput" name="expense_notes" type="text" ${!isRaw ? 'required' : ''} value="${escapeHtml(state.expenseNotes)}" placeholder="${isRaw ? 'Keterangan pembelian...' : 'Contoh: Beli Gas LPG 12kg & Es Batu Kristal'}" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+          <input id="purModalNotesInput" name="expense_notes" type="text" ${!isRaw ? 'required' : ''} value="${escapeHtml(state.expenseNotes)}" placeholder="${isRaw ? 'Keterangan pembelian / no. surat jalan...' : 'Contoh: Beli Gas LPG 12kg & Es Batu Kristal'}" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
         </div>
 
         <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
           <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
           <button type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">
-            Simpan ${isRaw ? 'Pembelian' : 'Petty Cash'}
+            Simpan ${isRaw ? 'Stock In' : 'Operasional Non-Stock'}
           </button>
         </div>
       </form>`,
@@ -165,14 +165,6 @@ function openPurchaseModal(purchase, accounts, rawMaterials, suppliers, onDone) 
       const notes = document.getElementById('purModalNotesInput');
       if (notes) state.expenseNotes = notes.value;
     };
-
-    dialog?.querySelectorAll('.pur-type-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        syncStateFromDom();
-        state.expenseType = btn.dataset.expType;
-        renderFormModal();
-      });
-    });
 
     document.getElementById('purModalFundingSelect')?.addEventListener('change', (e) => {
       syncStateFromDom();
@@ -276,17 +268,21 @@ function openPurchaseModal(purchase, accounts, rawMaterials, suppliers, onDone) 
   renderFormModal();
 }
 
-export async function renderPurchasesView(container) {
+async function renderPurchaseSectionView(container, expenseType) {
+  const isRaw = expenseType === 'raw_material_stock';
+  const tableId = isRaw ? 'stockInPurchasesTable' : 'nonStockPurchasesTable';
+  const docLabel = isRaw ? 'Nota Stock In Bahan Baku' : 'Nota Operasional Non-Stock';
+
   let purchases = [];
   let accounts = [];
   let rawMaterials = store.rawMaterials || [];
   let suppliers = store.suppliers || [];
 
   try {
-    const resp = await apiFetch('/api/purchases');
+    const resp = await apiFetch(`/api/purchases?expense_type=${encodeURIComponent(expenseType)}`);
     purchases = resp.purchases || [];
     accounts = resp.accounts || [];
-    if (store.rawMaterials.length === 0) {
+    if (isRaw && store.rawMaterials.length === 0) {
       const wResp = await apiFetch('/api/warehouse/overview');
       rawMaterials = wResp.raw_materials || [];
       store.rawMaterials = rawMaterials;
@@ -295,29 +291,32 @@ export async function renderPurchasesView(container) {
     showToast(err.message, 'error');
   }
 
-  const reload = () => renderPurchasesView(container);
+  const reload = () => renderPurchaseSectionView(container, expenseType);
 
   cleanupContainerUI(container);
   container.innerHTML = `
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Pembelian Bahan Baku & Petty Cash</h1>
-        <p class="text-xs text-[#6E5849]">Pembelian bahan otomatis memicu Stock In Gudang; pengeluaran non-stok (Petty Cash) langsung tercatat sebagai Beban Operasional.</p>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">${isRaw ? 'Stock In Bahan Baku' : 'Operasional Non-Stock'}</h1>
+        <p class="text-xs text-[#6E5849]">${
+          isRaw
+            ? 'Pembelian bahan baku otomatis memicu Stock In Gudang dan memperbarui stok bahan.'
+            : 'Pengeluaran operasional non-stok (gas, es batu, perlengkapan, dll.) langsung tercatat sebagai Beban Operasional.'
+        }</p>
       </div>
       <button id="purAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Catat Pembelian / Petty Cash
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${isRaw ? 'Catat Stock In Bahan Baku' : 'Catat Operasional Non-Stock'}
       </button>
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
       <div class="overflow-x-auto">
-        <table id="purchasesTable" class="w-full text-left border-collapse min-w-[780px]">
+        <table id="${tableId}" data-dt-order="0:desc" class="w-full text-left border-collapse min-w-[740px]">
           <thead>
             <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
               <th class="py-3 pl-5 pr-3">No. Nota</th>
-              <th class="py-3 px-3">Kategori</th>
               <th class="py-3 px-3">Sumber Dana</th>
-              <th class="py-3 px-3">Supplier / Keterangan / Item</th>
+              <th class="py-3 px-3">${isRaw ? 'Supplier & Rincian Bahan Baku' : 'Keterangan / Supplier'}</th>
               <th class="py-3 px-3 text-right">Total</th>
               <th class="py-3 px-3">Status</th>
               <th class="py-3 pl-3 pr-5 text-right">Action</th>
@@ -332,19 +331,17 @@ export async function renderPurchasesView(container) {
                     <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(p.purchase_no)}</span>
                     <span class="block text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(p.purchase_date))}</span>
                   </td>
-                  <td class="py-3 px-3">
-                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
-                      p.expense_type === 'operational_petty_cash' ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'
-                    }">${p.expense_type === 'operational_petty_cash' ? 'Petty Cash' : 'Stock In'}</span>
-                  </td>
                   <td class="py-3 px-3 text-[#6E5849]">${p.funding_source === 'cash_drawer' ? 'Kas Laci Kasir' : escapeHtml(p.cash_bank_account?.name || 'Pusat/Bank')}</td>
                   <td class="py-3 px-3">
                     ${p.supplier?.name ? `<p class="font-semibold text-[#3E2415]">${escapeHtml(p.supplier.name)}</p>` : ''}
-                    <p class="text-[#6E5849]">${
-                      p.expense_type === 'raw_material_stock'
-                        ? (p.items || []).map((i) => `${escapeHtml(i.raw_material?.name)} (${i.qty} ${escapeHtml(i.raw_material?.unit)})`).join(', ')
-                        : escapeHtml(p.expense_notes || '-')
-                    }</p>
+                    ${
+                      isRaw
+                        ? `<p class="text-[#6E5849]">${(p.items || [])
+                            .map((i) => `${escapeHtml(i.raw_material?.name)} (${i.qty} ${escapeHtml(i.raw_material?.unit)})`)
+                            .join(', ')}</p>
+                           ${p.expense_notes ? `<p class="text-[11px] text-[#6E5849]/80 italic mt-0.5">${escapeHtml(p.expense_notes)}</p>` : ''}`
+                        : `<p class="text-[#6E5849]">${escapeHtml(p.expense_notes || '-')}</p>`
+                    }
                   </td>
                   <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(p.total_amount) || 0}">${formatRupiah(p.total_amount)}</td>
                   <td class="py-3 px-3">
@@ -380,14 +377,14 @@ export async function renderPurchasesView(container) {
   enhanceContainerUI(container);
 
   document.getElementById('purAddBtn')?.addEventListener('click', () => {
-    openPurchaseModal(null, accounts, rawMaterials, suppliers, reload);
+    openPurchaseModal(null, expenseType, accounts, rawMaterials, suppliers, reload);
   });
 
-  document.getElementById('purchasesTable')?.addEventListener('click', (e) => {
+  document.getElementById(tableId)?.addEventListener('click', (e) => {
     const editBtn = e.target.closest('.pur-edit-btn');
     if (editBtn) {
       const p = purchases.find((x) => String(x.id) === String(editBtn.dataset.editPur));
-      if (p) openPurchaseModal(p, accounts, rawMaterials, suppliers, reload);
+      if (p) openPurchaseModal(p, expenseType, accounts, rawMaterials, suppliers, reload);
       return;
     }
 
@@ -396,8 +393,10 @@ export async function renderPurchasesView(container) {
       const id = delBtn.dataset.delPur;
       const purNo = delBtn.dataset.purNo;
       openConfirmDeleteModal({
-        title: 'Hapus Nota Pembelian',
-        message: `Menghapus nota "${purNo}" akan membatalkan/mengembalikan stok gudang, saldo rekening, dan jurnal terkait jika masih aktif.`,
+        title: `Hapus ${docLabel}`,
+        message: `Menghapus nota "${purNo}" akan membatalkan/mengembalikan ${
+          isRaw ? 'stok gudang, saldo rekening, dan jurnal terkait' : 'saldo rekening dan jurnal terkait'
+        } jika masih aktif.`,
         onConfirm: async () => {
           await apiFetch(`/api/purchases/${id}`, { method: 'DELETE' });
           showToast(`Nota ${purNo} berhasil dihapus.`, 'success');
@@ -413,7 +412,7 @@ export async function renderPurchasesView(container) {
     const purNo = voidBtn.dataset.purNo;
     openModal(`
       <div class="px-6 py-4 bg-[#FEE2E2] border-b border-[#B91C1C]/20 flex items-center justify-between">
-        <h3 class="font-bold text-base text-[#B91C1C]">Void Nota Pembelian — ${escapeHtml(purNo)}</h3>
+        <h3 class="font-bold text-base text-[#B91C1C]">Void ${docLabel} — ${escapeHtml(purNo)}</h3>
         <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#B91C1C]"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="voidPurchaseForm" class="p-6 space-y-4 text-xs">
@@ -449,4 +448,16 @@ export async function renderPurchasesView(container) {
       }
     });
   });
+}
+
+export async function renderStockInPurchasesView(container) {
+  return renderPurchaseSectionView(container, 'raw_material_stock');
+}
+
+export async function renderNonStockPurchasesView(container) {
+  return renderPurchaseSectionView(container, 'operational_petty_cash');
+}
+
+export async function renderPurchasesView(container) {
+  return renderStockInPurchasesView(container);
 }

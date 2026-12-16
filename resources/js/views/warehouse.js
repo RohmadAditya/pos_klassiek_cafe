@@ -485,7 +485,7 @@ export async function renderWarehouseStockView(container) {
   refreshIcons();
   enhanceContainerUI(container);
 
-  document.getElementById('whQuickStockOutBtn')?.addEventListener('click', () => openCreateStockOutModal(materials, '', reload));
+  document.getElementById('whQuickStockOutBtn')?.addEventListener('click', () => window.KlassiekApp.navigateTo('warehouse-stock-out'));
   document.getElementById('whOverviewTable')?.addEventListener('click', (e) => {
     const soBtn = e.target.closest('.wh-row-so');
     if (soBtn) {
@@ -526,7 +526,7 @@ export async function renderWarehouseStockOutView(container) {
   container.innerHTML = `
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stock Out Bahan Siap Digunakan</h1>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stock Out Bahan Baku</h1>
         <p class="text-xs text-[#6E5849]">Daftar catatan pengambilan bahan baku dari gudang ke area bar/dapur.</p>
       </div>
       <button id="whAddStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
@@ -717,6 +717,19 @@ export async function renderWarehouseOpnameView(container) {
 }
 
 // 4. KARTU MUTASI GUDANG
+function getMovementTargetView(mv) {
+  if (mv.reference_type === 'purchase' || mv.reference_type === 'purchase_void' || mv.type === 'stock_in') {
+    return { view: 'purchases-stock-in', label: 'Lihat Stock In' };
+  }
+  if (mv.type === 'stock_opname' || mv.reference_type === 'stock_opname') {
+    return { view: 'warehouse-opname', label: 'Lihat Opname' };
+  }
+  if (mv.type === 'stock_out') {
+    return { view: 'warehouse-stock-out', label: 'Lihat Stock Out' };
+  }
+  return { view: 'warehouse', label: 'Lihat Gudang' };
+}
+
 export async function renderWarehouseMovementsView(container) {
   const overview = await fetchOverview(false);
   const allMoves = overview.movements || [];
@@ -758,8 +771,9 @@ export async function renderWarehouseMovementsView(container) {
           </thead>
           <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
             ${moves
-              .map(
-                (mv) => `
+              .map((mv) => {
+                const target = getMovementTargetView(mv);
+                return `
                 <tr class="hover:bg-[#FAF6F0]/80">
                   <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(mv.created_at) || 0}">${escapeHtml(formatDateTime(mv.created_at))}</td>
                   <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
@@ -777,16 +791,13 @@ export async function renderWarehouseMovementsView(container) {
                   <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(mv.stock_after) || 0}">${mv.stock_after}</td>
                   <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
                   <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
-                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                    ${
-                      mv.type === 'stock_out' && mv.reference_type === 'stock_out_manual'
-                        ? `<button data-edit="${mv.id}" class="mv-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                           <button data-del="${mv.id}" class="mv-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
-                        : '<span class="text-[11px] text-[#6E5849]">Otomatis</span>'
-                    }
+                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                    <button data-nav-view="${target.view}" class="mv-nav inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold transition-colors">
+                      <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> ${target.label}
+                    </button>
                   </td>
-                </tr>`
-              )
+                </tr>`;
+              })
               .join('')}
           </tbody>
         </table>
@@ -803,24 +814,9 @@ export async function renderWarehouseMovementsView(container) {
   });
 
   document.getElementById('whMovementsTable')?.addEventListener('click', (e) => {
-    const editBtn = e.target.closest('.mv-edit');
-    if (editBtn) {
-      const mv = moves.find((x) => String(x.id) === String(editBtn.dataset.edit));
-      if (mv) openEditStockOutModal(mv, reload);
-      return;
-    }
-    const delBtn = e.target.closest('.mv-del');
-    if (delBtn) {
-      const mv = moves.find((x) => String(x.id) === String(delBtn.dataset.del));
-      openConfirmDeleteModal({
-        title: 'Hapus Mutasi Stock Out',
-        message: `Menghapus mutasi Stock Out "${mv?.raw_material?.name || ''}" akan mengembalikan stok gudang.`,
-        onConfirm: async () => {
-          await apiFetch(`/api/warehouse/stock-out/${delBtn.dataset.del}`, { method: 'DELETE' });
-          showToast('Mutasi Stock Out dihapus & stok dikembalikan.', 'success');
-          reload();
-        },
-      });
+    const navBtn = e.target.closest('.mv-nav');
+    if (navBtn && navBtn.dataset.navView) {
+      window.KlassiekApp.navigateTo(navBtn.dataset.navView);
     }
   });
 }

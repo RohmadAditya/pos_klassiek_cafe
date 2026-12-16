@@ -150,9 +150,9 @@ function paintDashboardData(data) {
       <div class="kpi-card animate-fade-up stagger-2 bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card">
         <div class="flex items-center justify-between mb-3">
           <span class="inline-flex items-center gap-2 text-xs font-semibold text-[#6E5849]">
-            <i data-lucide="truck" class="w-4 h-4 text-[#B87A3D]"></i> ${showHpp ? 'Pembelian & Beban HPP' : 'Total Pembelian & Petty Cash'}
+            <i data-lucide="truck" class="w-4 h-4 text-[#B87A3D]"></i> ${showHpp ? 'Stock In & Beban HPP' : 'Stock In & Non-Stock'}
           </span>
-          <span data-tooltip="${showHpp ? 'Akumulasi pembelian aktif & snapshot HPP terjual' : 'Total nota pembelian bahan & petty cash aktif'}" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
+          <span data-tooltip="${showHpp ? 'Akumulasi Stock In/Non-Stock aktif & snapshot HPP terjual' : 'Total nota Stock In Bahan Baku & Operasional Non-Stock aktif'}" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
         </div>
         <p class="font-finance font-bold text-[22px] text-[#3E2415]">${formatRupiah(showHpp ? k.total_hpp || 0 : k.total_purchases || 0)}</p>
         <p class="text-[11px] text-[#6E5849] mt-2">Belanja Logistik: <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(k.total_purchases || 0)}</span></p>

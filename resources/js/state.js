@@ -58,6 +58,7 @@ import {
   Store,
   Ban,
   Copy,
+  Banknote,
 } from 'lucide';
 
 const LUCIDE_ICONS = {
@@ -68,6 +69,7 @@ const LUCIDE_ICONS = {
   Truck,
   Warehouse,
   Wallet,
+  Banknote,
   Layers,
   Coffee,
   Package,

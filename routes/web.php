@@ -39,9 +39,23 @@ Route::get('/dashboard', function (Request $r) use ($renderShell) {
 
 Route::get('/pembelian', function (Request $r) use ($renderShell) {
     if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Pembelian.');
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
     }
-    return $renderShell($r, 'purchases');
+    return $renderShell($r, 'purchases-stock-in');
+});
+
+Route::get('/gudang/stock-in', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
+    }
+    return $renderShell($r, 'purchases-stock-in');
+});
+
+Route::get('/operasional-non-stock', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Operasional Non-Stock.');
+    }
+    return $renderShell($r, 'purchases-non-stock');
 });
 
 Route::get('/kas-bank', function (Request $r) use ($renderShell) {

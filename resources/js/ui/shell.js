@@ -179,10 +179,10 @@ export function getNavGroupsForRole() {
 
   const logItems = [];
   if (hasRole('superadmin', 'owner', 'spv')) {
-    logItems.push({ id: 'purchases', label: 'Pembelian & Petty Cash', icon: 'truck' });
+    logItems.push({ id: 'purchases-stock-in', label: 'Stock In Bahan Baku', icon: 'truck' });
   }
   logItems.push({ id: 'warehouse', label: 'Stok Gudang', icon: 'warehouse' });
-  logItems.push({ id: 'warehouse-stock-out', label: 'Stock Out Bahan', icon: 'arrow-up-right' });
+  logItems.push({ id: 'warehouse-stock-out', label: 'Stock Out Bahan Baku', icon: 'arrow-up-right' });
   if (hasRole('superadmin', 'owner', 'spv')) {
     logItems.push({ id: 'warehouse-opname', label: 'Stok Opname', icon: 'clipboard-list' });
     logItems.push({ id: 'warehouse-movements', label: 'Kartu Mutasi Gudang', icon: 'arrow-left-right' });
@@ -193,6 +193,7 @@ export function getNavGroupsForRole() {
     const finItems = [
       { id: 'cashbank', label: 'Rekening Kas & Bank', icon: 'wallet' },
       { id: 'cashbank-transfers', label: 'Mutasi / Setor Kas', icon: 'arrow-left-right' },
+      { id: 'purchases-non-stock', label: 'Operasional Non-Stock', icon: 'banknote' },
     ];
     if (hasRole('superadmin', 'owner')) {
       finItems.push({ id: 'cashbank-non-cashier', label: 'Transaksi Kas Non-Kasir', icon: 'receipt-text' });
