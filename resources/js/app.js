@@ -56,7 +56,7 @@ function isViewAllowed(view) {
   if (!store.user) return false;
   const role = store.user.role;
   if (role === 'kasir') {
-    return ['pos', 'history', 'shift', 'warehouse', 'warehouse-stock-out'].includes(view);
+    return ['pos', 'history', 'shift', 'purchases-non-stock', 'warehouse', 'warehouse-stock-out'].includes(view);
   }
   if (role === 'spv') {
     return !['settings', 'users', 'activity-log', 'cashbank-non-cashier'].includes(view);

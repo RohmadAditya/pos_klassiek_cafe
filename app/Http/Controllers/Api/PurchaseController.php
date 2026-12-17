@@ -13,10 +13,14 @@ class PurchaseController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $isKasir = $request->user()->role === 'kasir';
+
         $query = Purchase::with(['items.rawMaterial', 'supplier', 'user', 'cashBankAccount', 'voidAuthorizedByUser'])
             ->latest('purchase_date');
 
-        if ($type = $request->query('expense_type')) {
+        if ($isKasir) {
+            $query->where('expense_type', 'operational_petty_cash');
+        } elseif ($type = $request->query('expense_type')) {
             if ($type !== 'all') {
                 $query->where('expense_type', $type);
             }
@@ -28,9 +32,14 @@ class PurchaseController extends Controller
             }
         }
 
+        $accountsQuery = CashBankAccount::where('is_active', true)->orderBy('id');
+        if ($isKasir) {
+            $accountsQuery->where('account_type', 'cash_drawer');
+        }
+
         return response()->json([
             'purchases' => $query->limit(100)->get(),
-            'accounts' => CashBankAccount::where('is_active', true)->orderBy('id')->get(),
+            'accounts' => $accountsQuery->get(),
         ]);
     }
 
@@ -53,6 +62,15 @@ class PurchaseController extends Controller
             'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
         ]);
 
+        if ($request->user()->role === 'kasir') {
+            if ($validated['expense_type'] !== 'operational_petty_cash') {
+                return response()->json(['message' => 'Kasir hanya diizinkan mencatat Operasional Non-Stock.'], 403);
+            }
+            if ($validated['funding_source'] !== 'cash_drawer') {
+                return response()->json(['message' => 'Kasir hanya dapat menggunakan sumber dana Kas Laci Kasir.'], 403);
+            }
+        }
+
         $purchase = $inventory->createPurchase($request->user(), $validated);
 
         return response()->json([
@@ -63,6 +81,10 @@ class PurchaseController extends Controller
 
     public function void(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
     {
+        if ($request->user()->role === 'kasir' && $purchase->expense_type !== 'operational_petty_cash') {
+            return response()->json(['message' => 'Kasir hanya diizinkan melakukan void Operasional Non-Stock.'], 403);
+        }
+
         $validated = $request->validate([
             'pin' => ['required', 'string', 'min:4', 'max:6'],
             'reason' => ['required', 'string', 'min:3', 'max:500'],

@@ -174,6 +174,7 @@ export function getNavGroupsForRole() {
       { id: 'pos', label: 'Kasir (POS)', icon: 'shopping-bag' },
       { id: 'history', label: 'Riwayat & Void', icon: 'receipt-text' },
       { id: 'shift', label: 'Buka / Tutup Shift', icon: 'clock' },
+      { id: 'purchases-non-stock', label: 'Operasional Non-Stock', icon: 'banknote' },
     ],
   });
 
@@ -193,7 +194,6 @@ export function getNavGroupsForRole() {
     const finItems = [
       { id: 'cashbank', label: 'Rekening Kas & Bank', icon: 'wallet' },
       { id: 'cashbank-transfers', label: 'Mutasi / Setor Kas', icon: 'arrow-left-right' },
-      { id: 'purchases-non-stock', label: 'Operasional Non-Stock', icon: 'banknote' },
     ];
     if (hasRole('superadmin', 'owner')) {
       finItems.push({ id: 'cashbank-non-cashier', label: 'Transaksi Kas Non-Kasir', icon: 'receipt-text' });

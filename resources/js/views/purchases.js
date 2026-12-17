@@ -1,18 +1,19 @@
 import { apiFetch } from '../api.js';
-import { refreshIcons, store } from '../state.js';
+import { hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
 function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials, suppliers, onDone) {
   const isEdit = Boolean(purchase);
+  const isKasir = hasRole('kasir');
   const expenseType = purchase?.expense_type || defaultExpenseType || 'raw_material_stock';
   const isRaw = expenseType === 'raw_material_stock';
   const centralAccounts = accounts.filter((a) => a.account_type !== 'cash_drawer');
 
   const state = {
     expenseType,
-    fundingSource: purchase?.funding_source || 'cash_drawer',
+    fundingSource: isKasir ? 'cash_drawer' : (purchase?.funding_source || 'cash_drawer'),
     cashBankAccountId: purchase?.cash_bank_account_id || (centralAccounts[0]?.id ?? ''),
     supplierId: purchase?.supplier_id || '',
     totalAmount: purchase?.total_amount || '',
@@ -54,7 +55,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
             <label class="block font-bold text-[#3E2415] mb-1">Sumber Dana</label>
             <select id="purModalFundingSelect" name="funding_source" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
               <option value="cash_drawer" ${state.fundingSource === 'cash_drawer' ? 'selected' : ''}>Kas Laci Kasir (1101)</option>
-              <option value="central_transfer" ${state.fundingSource === 'central_transfer' ? 'selected' : ''}>Transfer / Kas Pusat</option>
+              ${!isKasir ? `<option value="central_transfer" ${state.fundingSource === 'central_transfer' ? 'selected' : ''}>Transfer / Kas Pusat</option>` : ''}
             </select>
           </div>
           ${
@@ -354,17 +355,25 @@ async function renderPurchaseSectionView(container, expenseType) {
                   <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
                     ${
                       p.status === 'active'
-                        ? `<button data-edit-pur="${p.id}" class="pur-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                           </button>
+                        ? `${
+                            hasRole('superadmin', 'owner', 'spv')
+                              ? `<button data-edit-pur="${p.id}" class="pur-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                                 </button>`
+                              : ''
+                          }
                            <button data-void-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-void-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B45309] hover:text-white text-[#B45309] font-semibold transition-colors">
                              <i data-lucide="ban" class="w-3.5 h-3.5"></i> Void
                            </button>`
                         : ''
                     }
-                    <button data-del-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
-                    </button>
+                    ${
+                      hasRole('superadmin', 'owner', 'spv')
+                        ? `<button data-del-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                           </button>`
+                        : ''
+                    }
                   </td>
                 </tr>`
               )

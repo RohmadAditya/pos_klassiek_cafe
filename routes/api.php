@@ -46,15 +46,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/warehouse/stock-out', [WarehouseController::class, 'stockOut']);
         Route::put('/warehouse/stock-out/{movement}', [WarehouseController::class, 'updateStockOut']);
         Route::delete('/warehouse/stock-out/{movement}', [WarehouseController::class, 'destroyStockOut']);
-    });
 
-    // Logistik: Purchases & Stock Opname (Superadmin, Owner, SPV)
-    Route::middleware('role:superadmin,owner,spv')->group(function () {
+        // Operasional Non-Stock (Kasir allowed for petty cash via cash_drawer & PIN-protected void)
         Route::get('/purchases', [PurchaseController::class, 'index']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+        Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void']);
+    });
+
+    // Logistik: Purchases Edit/Delete & Stock Opname (Superadmin, Owner, SPV)
+    Route::middleware('role:superadmin,owner,spv')->group(function () {
         Route::put('/purchases/{purchase}', [PurchaseController::class, 'update']);
         Route::delete('/purchases/{purchase}', [PurchaseController::class, 'destroy']);
-        Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void']);
 
         Route::get('/warehouse/opnames', [WarehouseController::class, 'opnames']);
         Route::post('/warehouse/opnames', [WarehouseController::class, 'createOpname']);
