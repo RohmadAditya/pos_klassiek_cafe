@@ -42,13 +42,13 @@ export async function compressProductImage(file) {
 
   const maxDims = [MAX_DIMENSION, 640, 480, 360];
   const qualities = [0.84, 0.72, 0.60, 0.48, 0.36, 0.25, 0.16];
-  const mimes = ['image/webp', 'image/jpeg'];
+  const mimes = ['image/jpeg'];
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
 
   let bestBlob = null;
-  let finalMime = 'image/webp';
+  let finalMime = 'image/jpeg';
   let finalW = origW;
   let finalH = origH;
 

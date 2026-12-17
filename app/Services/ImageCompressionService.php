@@ -24,15 +24,30 @@ class ImageCompressionService
             throw new RuntimeException('Gagal membaca file gambar yang diunggah.');
         }
 
+        $gdInfo = function_exists('gd_info') ? gd_info() : [];
+        $supportsWebp = function_exists('imagewebp') && ! empty($gdInfo['WebP Support']);
+
         $source = @imagecreatefromstring($raw);
         if (! $source) {
+            $imgInfo = @getimagesizefromstring($raw);
+            $isValidWebp = $imgInfo !== false && ($imgInfo[2] ?? null) === IMAGETYPE_WEBP;
+            if ($isValidWebp && strlen($raw) <= self::MAX_BYTES) {
+                $filename = Str::uuid()->toString() . '.webp';
+                $relativePath = trim($directory, '/') . '/' . $filename;
+                Storage::disk('public')->put($relativePath, $raw);
+
+                return [
+                    'path' => $relativePath,
+                    'size_kb' => (int) max(1, ceil(strlen($raw) / 1024)),
+                ];
+            }
             throw new RuntimeException('Format gambar tidak valid atau rusak.');
         }
 
         $origWidth = imagesx($source);
         $origHeight = imagesy($source);
 
-        $useWebp = function_exists('imagewebp');
+        $useWebp = $supportsWebp;
         $ext = $useWebp ? 'webp' : 'jpg';
 
         $binary = $this->encodeWithinLimit($source, $origWidth, $origHeight, $useWebp);
