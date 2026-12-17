@@ -7,7 +7,7 @@ import {
   processOutboxSync,
   startSyncMonitor,
 } from './pwa/sync.js';
-import { destroyAllCharts, hasRole, refreshIcons, store } from './state.js';
+import { clearPosDraft, destroyAllCharts, hasRole, refreshIcons, store } from './state.js';
 import { cleanupContainerUI } from './ui/plugins.js';
 import {
   closeAllDropdowns,
@@ -212,6 +212,7 @@ async function logout() {
     }
   } catch (_) {}
   await setAuthToken(null);
+  clearPosDraft();
   store.user = null;
   showLoginScreen();
 }

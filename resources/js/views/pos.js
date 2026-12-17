@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { refreshIcons, store } from '../state.js';
+import { clearPosDraft, refreshIcons, savePosDraft, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initAutoNumeric, initSelect2, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import {
@@ -319,6 +319,7 @@ export function renderPosView(container) {
   refreshIcons();
   initSelect2(container);
   initAutoNumeric(container);
+  savePosDraft();
 
   // Event bindings
   document.getElementById('posSearchInput')?.addEventListener('input', (e) => {
@@ -354,6 +355,7 @@ export function renderPosView(container) {
   document.getElementById('posClearCartBtn')?.addEventListener('click', () => {
     pos.cart = [];
     pos.paidAmount = '';
+    savePosDraft();
     renderPosView(container);
   });
 
@@ -366,9 +368,11 @@ export function renderPosView(container) {
 
   document.getElementById('posTableNoInput')?.addEventListener('input', (e) => {
     pos.tableNo = e.target.value;
+    savePosDraft();
   });
   document.getElementById('posCustomerNameInput')?.addEventListener('input', (e) => {
     pos.customerName = e.target.value;
+    savePosDraft();
   });
 
   container.querySelectorAll('[data-cart-inc]').forEach((btn) => {
@@ -420,6 +424,7 @@ export function renderPosView(container) {
   document.getElementById('posPaidInput')?.addEventListener('input', (e) => {
     const paidVal = getNumericValue(e.target, 0);
     pos.paidAmount = e.target.value.trim() === '' ? '0' : String(paidVal);
+    savePosDraft();
     const lbl = document.getElementById('posChangeLabel');
     if (lbl) {
       const chg = Math.max(0, paidVal - totals.grandTotal);
@@ -703,13 +708,8 @@ async function submitCheckout(container, includeKitchen) {
         showToast(`Offline Mode: ${invoiceNo} masuk antrean sinkronisasi.`, 'warning');
       }
 
-      // Clear cart
-      pos.cart = [];
-      pos.tableNo = '';
-      pos.customerName = '';
-      pos.promoCode = '';
-      pos.appliedPromo = null;
-      pos.paidAmount = '';
+      // Clear cart & persisted draft
+      clearPosDraft();
 
       updateTopbarStatus();
       renderPosView(container);

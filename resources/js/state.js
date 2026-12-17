@@ -199,3 +199,78 @@ export function canSeeHpp() {
 export function hasRole(...roles) {
   return store.user && roles.includes(store.user.role);
 }
+
+const POS_DRAFT_KEY = 'klassiek_pos_draft_v1';
+
+export function savePosDraft() {
+  try {
+    const p = store.pos;
+    const hasData =
+      (p.cart && p.cart.length > 0) ||
+      Boolean(p.tableNo) ||
+      Boolean(p.customerName) ||
+      Boolean(p.promoCode) ||
+      p.paidAmount !== '';
+
+    if (!hasData && p.orderType === 'dine_in') {
+      localStorage.removeItem(POS_DRAFT_KEY);
+      return;
+    }
+
+    localStorage.setItem(
+      POS_DRAFT_KEY,
+      JSON.stringify({
+        orderType: p.orderType,
+        tableNo: p.tableNo,
+        customerName: p.customerName,
+        promoCode: p.promoCode,
+        paymentMethodId: p.paymentMethodId,
+        paidAmount: p.paidAmount,
+        cart: p.cart,
+        updatedAt: Date.now(),
+      })
+    );
+  } catch (_) {}
+}
+
+export function loadPosDraft() {
+  try {
+    const raw = localStorage.getItem(POS_DRAFT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+
+    if (parsed.orderType === 'dine_in' || parsed.orderType === 'takeaway') {
+      store.pos.orderType = parsed.orderType;
+    }
+    if (typeof parsed.tableNo === 'string') store.pos.tableNo = parsed.tableNo;
+    if (typeof parsed.customerName === 'string') store.pos.customerName = parsed.customerName;
+    if (typeof parsed.promoCode === 'string') store.pos.promoCode = parsed.promoCode;
+    if (parsed.paymentMethodId !== undefined && parsed.paymentMethodId !== null) {
+      store.pos.paymentMethodId = parsed.paymentMethodId;
+    }
+    if (typeof parsed.paidAmount === 'string' || typeof parsed.paidAmount === 'number') {
+      store.pos.paidAmount = String(parsed.paidAmount);
+    }
+    if (Array.isArray(parsed.cart)) {
+      store.pos.cart = parsed.cart.filter(
+        (item) => item && item.product_id && Number(item.qty) > 0
+      );
+    }
+  } catch (_) {}
+}
+
+export function clearPosDraft() {
+  store.pos.orderType = 'dine_in';
+  store.pos.tableNo = '';
+  store.pos.customerName = '';
+  store.pos.promoCode = '';
+  store.pos.appliedPromo = null;
+  store.pos.paidAmount = '';
+  store.pos.cart = [];
+  try {
+    localStorage.removeItem(POS_DRAFT_KEY);
+  } catch (_) {}
+}
+
+loadPosDraft();
