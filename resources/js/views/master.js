@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { precacheProductImages } from '../pwa/sync.js';
 import { canSeeHpp, hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, getNumericValue, initDataTables } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initDataTables, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg } from '../utils/format.js';
 import { compressProductImage } from '../utils/image-compressor.js';
@@ -599,25 +599,27 @@ function openProductModal(product, categories, onDone) {
   document.getElementById('masterProductForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const fd = new FormData();
-    fd.append('name', f.name.value.trim());
-    fd.append('sku', f.sku.value.trim());
-    fd.append('category_id', f.category_id.value);
-    fd.append('price', String(getNumericValue(f.price, 0)));
-    if (showHpp && f.hpp_price) fd.append('hpp_price', String(getNumericValue(f.hpp_price, 0)));
-    fd.append('has_variants', f.has_variants.checked ? '1' : '0');
-    fd.append('is_available', f.is_available.checked ? '1' : '0');
-    if (compressedFile) fd.append('image', compressedFile);
+    await withSubmitGuard(f, async () => {
+      const fd = new FormData();
+      fd.append('name', f.name.value.trim());
+      fd.append('sku', f.sku.value.trim());
+      fd.append('category_id', f.category_id.value);
+      fd.append('price', String(getNumericValue(f.price, 0)));
+      if (showHpp && f.hpp_price) fd.append('hpp_price', String(getNumericValue(f.hpp_price, 0)));
+      fd.append('has_variants', f.has_variants.checked ? '1' : '0');
+      fd.append('is_available', f.is_available.checked ? '1' : '0');
+      if (compressedFile) fd.append('image', compressedFile);
 
-    try {
-      const url = product ? `/api/master/products/${product.id}` : '/api/master/products';
-      const resp = await apiFetch(url, { method: 'POST', body: fd });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+      try {
+        const url = product ? `/api/master/products/${product.id}` : '/api/master/products';
+        const resp = await apiFetch(url, { method: 'POST', body: fd });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -637,17 +639,20 @@ function openCategoryModal(item, onDone) {
     </form>`);
   document.getElementById('mCatForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      await apiFetch(item ? `/api/master/categories/${item.id}` : '/api/master/categories', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({ name: e.target.name.value.trim(), badge_color: e.target.badge_color.value, sort_order: getNumericValue(e.target.sort_order, 0) }),
-      });
-      closeModal();
-      showToast('Kategori disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/categories/${item.id}` : '/api/master/categories', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify({ name: f.name.value.trim(), badge_color: f.badge_color.value, sort_order: getNumericValue(f.sort_order, 0) }),
+        });
+        closeModal();
+        showToast('Kategori disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -668,22 +673,25 @@ function openAddonModal(item, onDone) {
     </form>`);
   document.getElementById('mAddonForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      await apiFetch(item ? `/api/master/addons/${item.id}` : '/api/master/addons', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          name: e.target.name.value.trim(),
-          hpp_price: getNumericValue(e.target.hpp_price, 0),
-          sell_price: getNumericValue(e.target.sell_price, 0),
-          is_active: e.target.is_active.checked,
-        }),
-      });
-      closeModal();
-      showToast('Add-On disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/addons/${item.id}` : '/api/master/addons', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            name: f.name.value.trim(),
+            hpp_price: getNumericValue(f.hpp_price, 0),
+            sell_price: getNumericValue(f.sell_price, 0),
+            is_active: f.is_active.checked,
+          }),
+        });
+        closeModal();
+        showToast('Add-On disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -717,17 +725,19 @@ function openRawMaterialModal(item, onDone) {
       last_buy_price: getNumericValue(f.last_buy_price, 0),
     };
     if (!item && f.current_stock) payload.current_stock = getNumericValue(f.current_stock, 0);
-    try {
-      await apiFetch(item ? `/api/master/raw-materials/${item.id}` : '/api/master/raw-materials', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      });
-      closeModal();
-      showToast('Bahan baku disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/raw-materials/${item.id}` : '/api/master/raw-materials', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        closeModal();
+        showToast('Bahan baku disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -757,26 +767,28 @@ function openPromoModal(item, onDone) {
   document.getElementById('mPromoForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      await apiFetch(item ? `/api/master/promos/${item.id}` : '/api/master/promos', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          code: f.code.value.trim().toUpperCase(),
-          name: f.name.value.trim(),
-          discount_type: f.discount_type.value,
-          discount_value: getNumericValue(f.discount_value, 0),
-          min_purchase: getNumericValue(f.min_purchase, 0),
-          valid_from: f.valid_from.value || null,
-          valid_until: f.valid_until.value || null,
-          is_active: f.is_active.checked,
-        }),
-      });
-      closeModal();
-      showToast('Promo disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/promos/${item.id}` : '/api/master/promos', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            code: f.code.value.trim().toUpperCase(),
+            name: f.name.value.trim(),
+            discount_type: f.discount_type.value,
+            discount_value: getNumericValue(f.discount_value, 0),
+            min_purchase: getNumericValue(f.min_purchase, 0),
+            valid_from: f.valid_from.value || null,
+            valid_until: f.valid_until.value || null,
+            is_active: f.is_active.checked,
+          }),
+        });
+        closeModal();
+        showToast('Promo disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -798,22 +810,24 @@ function openSupplierModal(item, onDone) {
   document.getElementById('mSupForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      await apiFetch(item ? `/api/master/suppliers/${item.id}` : '/api/master/suppliers', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          name: f.name.value.trim(),
-          phone: f.phone.value.trim() || null,
-          supply_category: f.supply_category.value.trim() || null,
-          address: f.address.value.trim() || null,
-        }),
-      });
-      closeModal();
-      showToast('Supplier disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/suppliers/${item.id}` : '/api/master/suppliers', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            name: f.name.value.trim(),
+            phone: f.phone.value.trim() || null,
+            supply_category: f.supply_category.value.trim() || null,
+            address: f.address.value.trim() || null,
+          }),
+        });
+        closeModal();
+        showToast('Supplier disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -833,21 +847,23 @@ function openPaymentMethodModal(item, accounts, onDone) {
   document.getElementById('mPmForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      await apiFetch(item ? `/api/master/payment-methods/${item.id}` : '/api/master/payment-methods', {
-        method: item ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          name: f.name.value.trim(),
-          cash_flow_type: f.cash_flow_type.value,
-          cash_bank_account_id: Number(f.cash_bank_account_id.value),
-          is_active: f.is_active.checked,
-        }),
-      });
-      closeModal();
-      showToast('Metode bayar disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(item ? `/api/master/payment-methods/${item.id}` : '/api/master/payment-methods', {
+          method: item ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            name: f.name.value.trim(),
+            cash_flow_type: f.cash_flow_type.value,
+            cash_bank_account_id: Number(f.cash_bank_account_id.value),
+            is_active: f.is_active.checked,
+          }),
+        });
+        closeModal();
+        showToast('Metode bayar disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }

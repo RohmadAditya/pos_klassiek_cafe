@@ -3,7 +3,7 @@ import { buildShiftZReportLines } from '../pos/printer58mm.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
 
@@ -54,57 +54,59 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
   document.getElementById('openShiftModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const clientUuid = generateUuid();
-    const payload = {
-      client_uuid: clientUuid,
-      opening_cash: getNumericValue(f.opening_cash, 0),
-      notes: f.notes.value.trim() || null,
-      opened_at: new Date().toISOString(),
-    };
+    await withSubmitGuard(f, async () => {
+      const clientUuid = generateUuid();
+      const payload = {
+        client_uuid: clientUuid,
+        opening_cash: getNumericValue(f.opening_cash, 0),
+        notes: f.notes.value.trim() || null,
+        opened_at: new Date().toISOString(),
+      };
 
-    if (store.isOnline) {
-      try {
-        const resp = await apiFetch('/api/shifts/open', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        store.activeShift = resp.shift;
-        await idbSet('active_shift', store.activeShift);
-        lastClosedSummary = null;
-        updateTopbarStatus();
-        closeModal();
-        showToast(resp.message, 'success');
-        onDone();
-        return;
-      } catch (err) {
-        if (!err.isNetwork) {
-          showToast(err.message, 'error');
+      if (store.isOnline) {
+        try {
+          const resp = await apiFetch('/api/shifts/open', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          store.activeShift = resp.shift;
+          await idbSet('active_shift', store.activeShift);
+          lastClosedSummary = null;
+          updateTopbarStatus();
+          closeModal();
+          showToast(resp.message, 'success');
+          onDone();
           return;
+        } catch (err) {
+          if (!err.isNetwork) {
+            showToast(err.message, 'error');
+            return;
+          }
+          store.isOnline = false;
         }
-        store.isOnline = false;
       }
-    }
 
-    await enqueueOfflineAction('open_shift', payload, clientUuid);
-    store.activeShift = {
-      id: null,
-      client_uuid: clientUuid,
-      shift_code: 'S01',
-      user_name: store.user?.name,
-      opened_at: payload.opened_at,
-      opening_cash: payload.opening_cash,
-      expected_cash: payload.opening_cash,
-      cash_sales_total: 0,
-      non_cash_sales_total: 0,
-      cash_drawer_purchases_total: 0,
-      status: 'open',
-    };
-    await idbSet('active_shift', store.activeShift);
-    lastClosedSummary = null;
-    updateTopbarStatus();
-    closeModal();
-    showToast('Shift dibuka secara offline dan masuk antrean sync.', 'warning');
-    onDone();
+      await enqueueOfflineAction('open_shift', payload, clientUuid);
+      store.activeShift = {
+        id: null,
+        client_uuid: clientUuid,
+        shift_code: 'S01',
+        user_name: store.user?.name,
+        opened_at: payload.opened_at,
+        opening_cash: payload.opening_cash,
+        expected_cash: payload.opening_cash,
+        cash_sales_total: 0,
+        non_cash_sales_total: 0,
+        cash_drawer_purchases_total: 0,
+        status: 'open',
+      };
+      await idbSet('active_shift', store.activeShift);
+      lastClosedSummary = null;
+      updateTopbarStatus();
+      closeModal();
+      showToast('Shift dibuka secara offline dan masuk antrean sync.', 'warning');
+      onDone();
+    });
   });
 }
 
@@ -178,67 +180,69 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
   document.getElementById('closeShiftModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const actualCash = getNumericValue(f.actual_cash, 0);
-    const notes = f.notes.value.trim() || null;
+    await withSubmitGuard(f, async () => {
+      const actualCash = getNumericValue(f.actual_cash, 0);
+      const notes = f.notes.value.trim() || null;
 
-    if (store.isOnline && active.id) {
-      try {
-        const resp = await apiFetch(`/api/shifts/${active.id}/close`, {
-          method: 'POST',
-          body: JSON.stringify({ actual_cash: actualCash, notes }),
-        });
-        lastClosedSummary = {
-          shift: resp.shift,
-          default_drawer_float: resp.default_drawer_float,
-          excess_cash: resp.excess_cash,
-          drawer_account_id: resp.drawer_account_id,
-          transfer_destinations: resp.transfer_destinations,
-        };
-        store.activeShift = null;
-        store.drawerBalance = actualCash;
-        await idbSet('active_shift', null);
-        await idbSet('drawer_balance', actualCash);
-        updateTopbarStatus();
-        closeModal();
-        showToast(resp.message, 'success');
-        onDone();
-        return;
-      } catch (err) {
-        if (!err.isNetwork) {
-          showToast(err.message, 'error');
+      if (store.isOnline && active.id) {
+        try {
+          const resp = await apiFetch(`/api/shifts/${active.id}/close`, {
+            method: 'POST',
+            body: JSON.stringify({ actual_cash: actualCash, notes }),
+          });
+          lastClosedSummary = {
+            shift: resp.shift,
+            default_drawer_float: resp.default_drawer_float,
+            excess_cash: resp.excess_cash,
+            drawer_account_id: resp.drawer_account_id,
+            transfer_destinations: resp.transfer_destinations,
+          };
+          store.activeShift = null;
+          store.drawerBalance = actualCash;
+          await idbSet('active_shift', null);
+          await idbSet('drawer_balance', actualCash);
+          updateTopbarStatus();
+          closeModal();
+          showToast(resp.message, 'success');
+          onDone();
           return;
+        } catch (err) {
+          if (!err.isNetwork) {
+            showToast(err.message, 'error');
+            return;
+          }
+          store.isOnline = false;
         }
-        store.isOnline = false;
       }
-    }
 
-    await enqueueOfflineAction('close_shift', {
-      shift_id: active.id || null,
-      shift_client_uuid: active.client_uuid,
-      actual_cash: actualCash,
-      closed_at: new Date().toISOString(),
-      notes,
+      await enqueueOfflineAction('close_shift', {
+        shift_id: active.id || null,
+        shift_client_uuid: active.client_uuid,
+        actual_cash: actualCash,
+        closed_at: new Date().toISOString(),
+        notes,
+      });
+      const closedLocal = {
+        ...active,
+        actual_cash: actualCash,
+        discrepancy: actualCash - Number(active.expected_cash || 0),
+        closed_at: new Date().toISOString(),
+        status: 'closed',
+      };
+      lastClosedSummary = {
+        shift: closedLocal,
+        default_drawer_float: defaultFloat,
+        excess_cash: Math.max(0, actualCash - defaultFloat),
+      };
+      store.activeShift = null;
+      store.drawerBalance = actualCash;
+      await idbSet('active_shift', null);
+      await idbSet('drawer_balance', actualCash);
+      updateTopbarStatus();
+      closeModal();
+      showToast('Tutup shift dicatat offline dan masuk antrean sync.', 'warning');
+      onDone();
     });
-    const closedLocal = {
-      ...active,
-      actual_cash: actualCash,
-      discrepancy: actualCash - Number(active.expected_cash || 0),
-      closed_at: new Date().toISOString(),
-      status: 'closed',
-    };
-    lastClosedSummary = {
-      shift: closedLocal,
-      default_drawer_float: defaultFloat,
-      excess_cash: Math.max(0, actualCash - defaultFloat),
-    };
-    store.activeShift = null;
-    store.drawerBalance = actualCash;
-    await idbSet('active_shift', null);
-    await idbSet('drawer_balance', actualCash);
-    updateTopbarStatus();
-    closeModal();
-    showToast('Tutup shift dicatat offline dan masuk antrean sync.', 'warning');
-    onDone();
   });
 }
 
@@ -266,17 +270,20 @@ function openEditShiftNotesModal(sh, onDone) {
 
   document.getElementById('editShiftNotesForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      const resp = await apiFetch(`/api/shifts/${sh.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ notes: e.target.notes.value.trim() || null }),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch(`/api/shifts/${sh.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ notes: f.notes.value.trim() || null }),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 

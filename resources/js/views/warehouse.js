@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -103,6 +103,7 @@ function openCreateStockOutModal(materials, preselectedId = '', onDone) {
 
     document.getElementById('stockOutModalForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const f = e.target;
       const items = rows
         .filter((r) => r.raw_material_id && Number(r.qty) > 0)
         .map((r) => ({ raw_material_id: Number(r.raw_material_id), qty: Number(r.qty) }));
@@ -112,37 +113,39 @@ function openCreateStockOutModal(materials, preselectedId = '', onDone) {
         return;
       }
 
-      const payload = { items, notes: e.target.notes.value.trim() || null };
+      const payload = { items, notes: f.notes.value.trim() || null };
 
-      if (store.isOnline) {
-        try {
-          const resp = await apiFetch('/api/warehouse/stock-out', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-          closeModal();
-          showToast(resp.message, 'success');
-          onDone();
-          return;
-        } catch (err) {
-          if (!err.isNetwork) {
-            showToast(err.message, 'error');
+      await withSubmitGuard(f, async () => {
+        if (store.isOnline) {
+          try {
+            const resp = await apiFetch('/api/warehouse/stock-out', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            closeModal();
+            showToast(resp.message, 'success');
+            onDone();
             return;
+          } catch (err) {
+            if (!err.isNetwork) {
+              showToast(err.message, 'error');
+              return;
+            }
+            store.isOnline = false;
           }
-          store.isOnline = false;
         }
-      }
 
-      await enqueueOfflineAction('stock_out', payload);
-      items.forEach((it) => {
-        const m = store.rawMaterials.find((x) => Number(x.id) === it.raw_material_id);
-        if (m) m.current_stock = Math.max(0, Number(m.current_stock) - it.qty);
+        await enqueueOfflineAction('stock_out', payload);
+        items.forEach((it) => {
+          const m = store.rawMaterials.find((x) => Number(x.id) === it.raw_material_id);
+          if (m) m.current_stock = Math.max(0, Number(m.current_stock) - it.qty);
+        });
+        await idbSet('raw_materials', store.rawMaterials);
+        updateTopbarStatus();
+        closeModal();
+        showToast('Stock Out dicatat offline & masuk antrean sync.', 'warning');
+        onDone();
       });
-      await idbSet('raw_materials', store.rawMaterials);
-      updateTopbarStatus();
-      closeModal();
-      showToast('Stock Out dicatat offline & masuk antrean sync.', 'warning');
-      onDone();
     });
   };
 
@@ -173,20 +176,23 @@ function openEditStockOutModal(mv, onDone) {
 
   document.getElementById('whEditStockOutForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      const resp = await apiFetch(`/api/warehouse/stock-out/${mv.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          qty: getNumericValue(e.target.qty, 0),
-          notes: e.target.notes.value.trim() || null,
-        }),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch(`/api/warehouse/stock-out/${mv.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            qty: getNumericValue(f.qty, 0),
+            notes: f.notes.value.trim() || null,
+          }),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -216,23 +222,25 @@ function openRawMaterialEditModal(item, onDone) {
   document.getElementById('whRawEditForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      await apiFetch(`/api/master/raw-materials/${item.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          code: f.code.value.trim(),
-          name: f.name.value.trim(),
-          unit: f.unit.value.trim(),
-          min_stock: getNumericValue(f.min_stock, 0),
-          last_buy_price: getNumericValue(f.last_buy_price, 0),
-        }),
-      });
-      closeModal();
-      showToast('Bahan baku diperbarui.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(`/api/master/raw-materials/${item.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            code: f.code.value.trim(),
+            name: f.name.value.trim(),
+            unit: f.unit.value.trim(),
+            min_stock: getNumericValue(f.min_stock, 0),
+            last_buy_price: getNumericValue(f.last_buy_price, 0),
+          }),
+        });
+        closeModal();
+        showToast('Bahan baku diperbarui.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -260,20 +268,23 @@ function openCreateOpnameModal(onCreated) {
 
   document.getElementById('createOpnameModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      const resp = await apiFetch('/api/warehouse/opnames', {
-        method: 'POST',
-        body: JSON.stringify({
-          opname_date: e.target.opname_date.value,
-          notes: e.target.notes.value.trim() || 'Stok Opname Berkala',
-        }),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onCreated(resp.opname);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch('/api/warehouse/opnames', {
+          method: 'POST',
+          body: JSON.stringify({
+            opname_date: f.opname_date.value,
+            notes: f.notes.value.trim() || 'Stok Opname Berkala',
+          }),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onCreated(resp.opname);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -359,33 +370,40 @@ function openOpnameDetailModal(opname, onDone) {
     })),
   });
 
-  document.getElementById('saveOpnameModalDraftBtn')?.addEventListener('click', async () => {
-    try {
-      const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(gatherPayload()),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+  const saveDraftBtn = document.getElementById('saveOpnameModalDraftBtn');
+  const approveOpBtn = document.getElementById('approveOpnameModalBtn');
+
+  saveDraftBtn?.addEventListener('click', async () => {
+    await withSubmitGuard([saveDraftBtn, approveOpBtn], async () => {
+      try {
+        const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(gatherPayload()),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
-  document.getElementById('approveOpnameModalBtn')?.addEventListener('click', async () => {
-    try {
-      await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(gatherPayload()),
-      });
-      const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}/approve`, { method: 'POST' });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+  approveOpBtn?.addEventListener('click', async () => {
+    await withSubmitGuard([approveOpBtn, saveDraftBtn], async () => {
+      try {
+        await apiFetch(`/api/warehouse/opnames/${opname.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(gatherPayload()),
+        });
+        const resp = await apiFetch(`/api/warehouse/opnames/${opname.id}/approve`, { method: 'POST' });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }, { loadingText: 'Mengesahkan...' });
   });
 }
 

@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -251,17 +251,19 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         payload.total_amount = getNumericValue(f.total_amount, 0);
       }
 
-      try {
-        const resp = await apiFetch(isEdit ? `/api/purchases/${purchase.id}` : '/api/purchases', {
-          method: isEdit ? 'PUT' : 'POST',
-          body: JSON.stringify(payload),
-        });
-        closeModal();
-        showToast(resp.message, 'success');
-        onDone();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      await withSubmitGuard(f, async () => {
+        try {
+          const resp = await apiFetch(isEdit ? `/api/purchases/${purchase.id}` : '/api/purchases', {
+            method: isEdit ? 'PUT' : 'POST',
+            body: JSON.stringify(payload),
+          });
+          closeModal();
+          showToast(resp.message, 'success');
+          onDone();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   };
 
@@ -432,20 +434,23 @@ async function renderPurchaseSectionView(container, expenseType) {
     `);
     document.getElementById('voidPurchaseForm')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      try {
-        await apiFetch(`/api/purchases/${id}/void`, {
-          method: 'POST',
-          body: JSON.stringify({
-            pin: ev.target.pin.value.trim(),
-            reason: ev.target.reason.value.trim(),
-          }),
-        });
-        closeModal();
-        showToast(`Nota ${purNo} berhasil di-VOID.`, 'success');
-        reload();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      const f = ev.target;
+      await withSubmitGuard(f, async () => {
+        try {
+          await apiFetch(`/api/purchases/${id}/void`, {
+            method: 'POST',
+            body: JSON.stringify({
+              pin: f.pin.value.trim(),
+              reason: f.reason.value.trim(),
+            }),
+          });
+          closeModal();
+          showToast(`Nota ${purNo} berhasil di-VOID.`, 'success');
+          reload();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }, { loadingText: 'Memproses...' });
     });
   });
 }

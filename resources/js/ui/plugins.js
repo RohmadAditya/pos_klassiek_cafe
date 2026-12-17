@@ -272,9 +272,15 @@ export function initAutoNumeric(root = document) {
     }
 
     const initialValue = el.value;
-    const instance = new AutoNumeric(el, initialValue !== '' ? initialValue : null, options);
-    el.dataset.anInit = '1';
-    instances.push(instance);
+    try {
+      const instance = initialValue !== ''
+        ? new AutoNumeric(el, initialValue, options)
+        : new AutoNumeric(el, options);
+      el.dataset.anInit = '1';
+      instances.push(instance);
+    } catch (err) {
+      console.error('AutoNumeric init error:', err, el);
+    }
   });
 
   return instances;
@@ -316,6 +322,60 @@ export function setNumericValue(target, value) {
   } catch (_) {}
 
   el.value = value ?? '';
+}
+
+/**
+ * Guard an async form submit or button click against double-submission / double-clicks.
+ * Disables target button(s) (or submit buttons inside a form) and shows a loading state
+ * while `fn()` is in flight, then restores state in `finally`.
+ */
+export async function withSubmitGuard(target, fn, { loadingText = 'Menyimpan...' } = {}) {
+  const elements = Array.isArray(target) ? target.filter(Boolean) : [target].filter(Boolean);
+  if (elements.length === 0) return fn();
+
+  if (elements.some((el) => el.dataset.submitting === '1')) {
+    return;
+  }
+
+  const buttons = [];
+  elements.forEach((el) => {
+    el.dataset.submitting = '1';
+    if (el.tagName === 'FORM') {
+      el.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((btn) => buttons.push(btn));
+    } else {
+      buttons.push(el);
+    }
+  });
+
+  const snapshots = buttons.map((btn) => ({
+    btn,
+    disabled: btn.disabled,
+    html: btn.innerHTML,
+    hadCursorWait: btn.classList.contains('cursor-wait'),
+  }));
+
+  buttons.forEach((btn, idx) => {
+    btn.disabled = true;
+    btn.classList.add('cursor-wait', 'opacity-70');
+    if (loadingText && idx === 0 && btn.tagName === 'BUTTON') {
+      btn.innerHTML = `<span class="inline-flex items-center justify-center gap-1.5"><span class="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin"></span><span>${loadingText}</span></span>`;
+    }
+  });
+
+  try {
+    return await fn();
+  } finally {
+    elements.forEach((el) => {
+      delete el.dataset.submitting;
+    });
+    snapshots.forEach(({ btn, disabled, html, hadCursorWait }) => {
+      if (!btn.isConnected) return;
+      btn.disabled = disabled;
+      if (!hadCursorWait) btn.classList.remove('cursor-wait');
+      btn.classList.remove('opacity-70');
+      btn.innerHTML = html;
+    });
+  }
 }
 
 /**

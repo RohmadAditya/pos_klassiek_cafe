@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { outboxClear } from '../pwa/idb.js';
 import { applyBootstrapPayload, processOutboxSync } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime } from '../utils/format.js';
 
@@ -135,17 +135,20 @@ export async function renderUsersView(container) {
         </form>`);
       document.getElementById('setVoidPinForm')?.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        try {
-          const resp = await apiFetch(`/api/settings/users/${uid}/void-pin`, {
-            method: 'POST',
-            body: JSON.stringify({ void_pin: ev.target.void_pin.value.trim() }),
-          });
-          closeModal();
-          showToast(resp.message, 'success');
-          reload();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
+        const f = ev.target;
+        await withSubmitGuard(f, async () => {
+          try {
+            const resp = await apiFetch(`/api/settings/users/${uid}/void-pin`, {
+              method: 'POST',
+              body: JSON.stringify({ void_pin: f.void_pin.value.trim() }),
+            });
+            closeModal();
+            showToast(resp.message, 'success');
+            reload();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
       });
     }
   });
@@ -235,27 +238,29 @@ export async function renderSettingsView(container) {
   document.getElementById('settingsConfigForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      const resp = await apiFetch('/api/settings', {
-        method: 'PUT',
-        body: JSON.stringify({
-          cafe_name: f.cafe_name.value.trim(),
-          cafe_subtitle: f.cafe_subtitle.value.trim(),
-          cafe_address: f.cafe_address.value.trim(),
-          cafe_phone: f.cafe_phone.value.trim(),
-          receipt_footer: f.receipt_footer.value.trim(),
-          printer_mode: f.printer_mode.value,
-          default_drawer_float: getNumericValue(f.default_drawer_float, 0),
-          pb1_rate: getNumericValue(f.pb1_rate, 0),
-          pb1_enabled: f.pb1_enabled.checked,
-          auto_print: f.auto_print.checked,
-        }),
-      });
-      store.settings = resp.settings;
-      showToast(resp.message, 'success');
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch('/api/settings', {
+          method: 'PUT',
+          body: JSON.stringify({
+            cafe_name: f.cafe_name.value.trim(),
+            cafe_subtitle: f.cafe_subtitle.value.trim(),
+            cafe_address: f.cafe_address.value.trim(),
+            cafe_phone: f.cafe_phone.value.trim(),
+            receipt_footer: f.receipt_footer.value.trim(),
+            printer_mode: f.printer_mode.value,
+            default_drawer_float: getNumericValue(f.default_drawer_float, 0),
+            pb1_rate: getNumericValue(f.pb1_rate, 0),
+            pb1_enabled: f.pb1_enabled.checked,
+            auto_print: f.auto_print.checked,
+          }),
+        });
+        store.settings = resp.settings;
+        showToast(resp.message, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   document.getElementById('setForceSyncBtn')?.addEventListener('click', async () => {
@@ -325,17 +330,19 @@ function openUserModal(user, isSuper, onDone) {
       is_active: f.is_active.checked,
     };
     if (f.password.value) payload.password = f.password.value;
-    try {
-      await apiFetch(user ? `/api/settings/users/${user.id}` : '/api/settings/users', {
-        method: user ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      });
-      closeModal();
-      showToast('Pengguna disimpan.', 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        await apiFetch(user ? `/api/settings/users/${user.id}` : '/api/settings/users', {
+          method: user ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        closeModal();
+        showToast('Pengguna disimpan.', 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 

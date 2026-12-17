@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { hasRole, refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI, getNumericValue } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -65,30 +65,32 @@ function openAccountModal(account, onDone) {
   document.getElementById('cbAccountModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      const payload = isEdit
-        ? {
-            name: f.name.value.trim(),
-            account_number: f.account_number.value.trim() || null,
-            is_active: f.is_active.checked,
-          }
-        : {
-            name: f.name.value.trim(),
-            account_type: f.account_type.value,
-            account_number: f.account_number.value.trim() || null,
-            current_balance: getNumericValue(f.current_balance, 0),
-          };
+    await withSubmitGuard(f, async () => {
+      try {
+        const payload = isEdit
+          ? {
+              name: f.name.value.trim(),
+              account_number: f.account_number.value.trim() || null,
+              is_active: f.is_active.checked,
+            }
+          : {
+              name: f.name.value.trim(),
+              account_type: f.account_type.value,
+              account_number: f.account_number.value.trim() || null,
+              current_balance: getNumericValue(f.current_balance, 0),
+            };
 
-      const resp = await apiFetch(isEdit ? `/api/cash-bank/accounts/${account.id}` : '/api/cash-bank/accounts', {
-        method: isEdit ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+        const resp = await apiFetch(isEdit ? `/api/cash-bank/accounts/${account.id}` : '/api/cash-bank/accounts', {
+          method: isEdit ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -152,23 +154,25 @@ function openTransferModal(trx, accounts, prefill, onDone) {
   document.getElementById('cbTransferModalForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      const resp = await apiFetch(isEdit ? `/api/cash-bank/transactions/${trx.id}` : '/api/cash-bank/transfer', {
-        method: isEdit ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          from_account_id: Number(f.from_account_id.value),
-          to_account_id: Number(f.to_account_id.value),
-          amount: getNumericValue(f.amount, 0),
-          description: f.description.value.trim() || null,
-        }),
-      });
-      store.prefillTransfer = null;
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch(isEdit ? `/api/cash-bank/transactions/${trx.id}` : '/api/cash-bank/transfer', {
+          method: isEdit ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            from_account_id: Number(f.from_account_id.value),
+            to_account_id: Number(f.to_account_id.value),
+            amount: getNumericValue(f.amount, 0),
+            description: f.description.value.trim() || null,
+          }),
+        });
+        store.prefillTransfer = null;
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 
@@ -254,23 +258,25 @@ function openNonCashierModal(trx, accounts, categories, onDone) {
   formEl?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    try {
-      const resp = await apiFetch(isEdit ? `/api/cash-bank/transactions/${trx.id}` : '/api/cash-bank/non-cashier', {
-        method: isEdit ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          type: f.type.value,
-          coa_id: Number(f.coa_id.value),
-          account_id: Number(f.account_id.value),
-          amount: getNumericValue(f.amount, 0),
-          description: f.description.value.trim(),
-        }),
-      });
-      closeModal();
-      showToast(resp.message, 'success');
-      onDone();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withSubmitGuard(f, async () => {
+      try {
+        const resp = await apiFetch(isEdit ? `/api/cash-bank/transactions/${trx.id}` : '/api/cash-bank/non-cashier', {
+          method: isEdit ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            type: f.type.value,
+            coa_id: Number(f.coa_id.value),
+            account_id: Number(f.account_id.value),
+            amount: getNumericValue(f.amount, 0),
+            description: f.description.value.trim(),
+          }),
+        });
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 }
 

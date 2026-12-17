@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
+import { cleanupContainerUI, enhanceContainerUI, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
@@ -185,38 +185,40 @@ function openVoidSaleModal(sale, onDone) {
     const pin = f.pin.value.trim();
     const reason = f.reason.value.trim();
 
-    if (store.isOnline && sale.id) {
-      try {
-        await apiFetch(`/api/sales/${sale.id}/void`, {
-          method: 'POST',
-          body: JSON.stringify({ pin, reason }),
-        });
-        showToast(`Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
-        closeModal();
-        onDone();
-        return;
-      } catch (err) {
-        if (!err.isNetwork) {
-          showToast(err.message, 'error');
+    await withSubmitGuard(f, async () => {
+      if (store.isOnline && sale.id) {
+        try {
+          await apiFetch(`/api/sales/${sale.id}/void`, {
+            method: 'POST',
+            body: JSON.stringify({ pin, reason }),
+          });
+          showToast(`Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
+          closeModal();
+          onDone();
           return;
+        } catch (err) {
+          if (!err.isNetwork) {
+            showToast(err.message, 'error');
+            return;
+          }
+          store.isOnline = false;
         }
-        store.isOnline = false;
       }
-    }
 
-    await enqueueOfflineAction('void_sale', {
-      sale_id: sale.id || null,
-      sale_client_uuid: sale.client_uuid,
-      pin,
-      reason,
-    });
-    sale.status = 'void';
-    sale.void_reason = reason;
-    sale.voided_at = new Date().toISOString();
-    await idbSet('recent_sales', store.recentSales);
-    updateTopbarStatus();
-    closeModal();
-    showToast(`Void ${sale.invoice_no} masuk antrean offline (akan diverifikasi saat sync).`, 'warning');
-    onDone();
+      await enqueueOfflineAction('void_sale', {
+        sale_id: sale.id || null,
+        sale_client_uuid: sale.client_uuid,
+        pin,
+        reason,
+      });
+      sale.status = 'void';
+      sale.void_reason = reason;
+      sale.voided_at = new Date().toISOString();
+      await idbSet('recent_sales', store.recentSales);
+      updateTopbarStatus();
+      closeModal();
+      showToast(`Void ${sale.invoice_no} masuk antrean offline (akan diverifikasi saat sync).`, 'warning');
+      onDone();
+    }, { loadingText: 'Memproses...' });
   });
 }

@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { refreshIcons, store } from '../state.js';
-import { cleanupContainerUI, getNumericValue, initAutoNumeric, initSelect2 } from '../ui/plugins.js';
+import { cleanupContainerUI, getNumericValue, initAutoNumeric, initSelect2, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import {
   escapeHtml,
@@ -558,7 +558,11 @@ function openVariantModal(product, onDone) {
   });
 }
 
+let isCheckoutSubmitting = false;
+
 async function submitCheckout(container, includeKitchen) {
+  if (isCheckoutSubmitting) return;
+
   const pos = store.pos;
   if (!store.activeShift || store.activeShift.status !== 'open') {
     showToast('Buka shift kasir terlebih dahulu.', 'warning');
@@ -585,123 +589,134 @@ async function submitCheckout(container, includeKitchen) {
     return;
   }
 
-  const clientUuid = generateUuid();
-  const invoiceNo = generateOfflineInvoiceNo(store.activeShift.shift_code, clientUuid);
-  const nowIso = new Date().toISOString();
+  const receiptBtn = document.getElementById('posSubmitReceiptBtn');
+  const kitchenBtn = document.getElementById('posSubmitKitchenBtn');
+  const guardedButtons = includeKitchen ? [kitchenBtn, receiptBtn] : [receiptBtn, kitchenBtn];
 
-  const payload = {
-    client_uuid: clientUuid,
-    invoice_no: invoiceNo,
-    order_type: pos.orderType,
-    table_no: pos.orderType === 'dine_in' ? pos.tableNo.trim() || null : null,
-    customer_name: pos.customerName.trim() || null,
-    shift_id: store.activeShift.id || null,
-    shift_client_uuid: store.activeShift.client_uuid,
-    payment_method_id: pm.id,
-    promo_id: pos.appliedPromo?.id || null,
-    promo_code: pos.appliedPromo?.code || null,
-    paid_amount: paidAmount,
-    tax_amount: totals.taxAmount,
-    created_at: nowIso,
-    items: pos.cart.map((c) => ({
-      product_id: c.product_id,
-      qty: c.qty,
-      temperature: c.temperature,
-      sugar: c.sugar,
-      addon_ids: c.addon_ids,
-      note: c.note,
-    })),
-  };
+  isCheckoutSubmitting = true;
+  try {
+    await withSubmitGuard(guardedButtons, async () => {
+      const clientUuid = generateUuid();
+      const invoiceNo = generateOfflineInvoiceNo(store.activeShift.shift_code, clientUuid);
+      const nowIso = new Date().toISOString();
 
-  let savedSale = null;
-
-  if (store.isOnline) {
-    try {
-      const resp = await apiFetch('/api/sales', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      savedSale = { ...resp.sale, sync_status: 'synced' };
-      store.recentSales = [savedSale, ...(store.recentSales || [])];
-      if (isCash) {
-        store.activeShift.expected_cash = Number(store.activeShift.expected_cash || 0) + totals.grandTotal;
-        store.drawerBalance = Number(store.drawerBalance || 0) + totals.grandTotal;
-      }
-      await idbSet('recent_sales', store.recentSales);
-      await idbSet('active_shift', store.activeShift);
-      await idbSet('drawer_balance', store.drawerBalance);
-      showToast(`Transaksi ${savedSale.invoice_no} berhasil disimpan.`, 'success');
-    } catch (err) {
-      if (!err.isNetwork) {
-        showToast(err.message, 'error');
-        return;
-      }
-      store.isOnline = false;
-    }
-  }
-
-  if (!savedSale) {
-    // Offline-First Path: Build local receipt preview & queue FIFO outbox
-    const changeAmount = isCash ? Math.max(0, paidAmount - totals.grandTotal) : 0;
-    savedSale = {
-      id: null,
-      client_uuid: clientUuid,
-      invoice_no: invoiceNo,
-      order_type: payload.order_type,
-      table_no: payload.table_no,
-      customer_name: payload.customer_name,
-      shift_id: store.activeShift.id || null,
-      shift_code: store.activeShift.shift_code,
-      cashier_name: store.user?.name,
-      payment_method_id: pm.id,
-      payment_method_name: pm.name,
-      promo_code: payload.promo_code,
-      subtotal: totals.subtotal,
-      discount_amount: totals.discountAmount,
-      tax_amount: totals.taxAmount,
-      grand_total: totals.grandTotal,
-      paid_amount: paidAmount,
-      change_amount: changeAmount,
-      status: 'completed',
-      sync_status: 'pending',
-      created_at: nowIso,
-      items: pos.cart.map((c) => ({
-        product_id: c.product_id,
-        product_name: c.product_name,
-        qty: c.qty,
-        unit_price: c.unit_price,
-        subtotal: c.unit_price * c.qty,
-        variants: {
+      const payload = {
+        client_uuid: clientUuid,
+        invoice_no: invoiceNo,
+        order_type: pos.orderType,
+        table_no: pos.orderType === 'dine_in' ? pos.tableNo.trim() || null : null,
+        customer_name: pos.customerName.trim() || null,
+        shift_id: store.activeShift.id || null,
+        shift_client_uuid: store.activeShift.client_uuid,
+        payment_method_id: pm.id,
+        promo_id: pos.appliedPromo?.id || null,
+        promo_code: pos.appliedPromo?.code || null,
+        paid_amount: paidAmount,
+        tax_amount: totals.taxAmount,
+        created_at: nowIso,
+        items: pos.cart.map((c) => ({
+          product_id: c.product_id,
+          qty: c.qty,
           temperature: c.temperature,
           sugar: c.sugar,
-          addons: c.addons,
+          addon_ids: c.addon_ids,
           note: c.note,
-        },
-      })),
-    };
+        })),
+      };
 
-    await enqueueOfflineAction('create_sale', { ...payload, _local_preview: savedSale }, clientUuid);
-    store.recentSales = [savedSale, ...(store.recentSales || [])];
-    if (isCash) {
-      store.activeShift.expected_cash = Number(store.activeShift.expected_cash || 0) + totals.grandTotal;
-      store.drawerBalance = Number(store.drawerBalance || 0) + totals.grandTotal;
-    }
-    await idbSet('recent_sales', store.recentSales);
-    await idbSet('active_shift', store.activeShift);
-    await idbSet('drawer_balance', store.drawerBalance);
-    showToast(`Offline Mode: ${invoiceNo} masuk antrean sinkronisasi.`, 'warning');
+      let savedSale = null;
+
+      if (store.isOnline) {
+        try {
+          const resp = await apiFetch('/api/sales', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          savedSale = { ...resp.sale, sync_status: 'synced' };
+          store.recentSales = [savedSale, ...(store.recentSales || [])];
+          if (isCash) {
+            store.activeShift.expected_cash = Number(store.activeShift.expected_cash || 0) + totals.grandTotal;
+            store.drawerBalance = Number(store.drawerBalance || 0) + totals.grandTotal;
+          }
+          await idbSet('recent_sales', store.recentSales);
+          await idbSet('active_shift', store.activeShift);
+          await idbSet('drawer_balance', store.drawerBalance);
+          showToast(`Transaksi ${savedSale.invoice_no} berhasil disimpan.`, 'success');
+        } catch (err) {
+          if (!err.isNetwork) {
+            showToast(err.message, 'error');
+            return;
+          }
+          store.isOnline = false;
+        }
+      }
+
+      if (!savedSale) {
+        // Offline-First Path: Build local receipt preview & queue FIFO outbox
+        const changeAmount = isCash ? Math.max(0, paidAmount - totals.grandTotal) : 0;
+        savedSale = {
+          id: null,
+          client_uuid: clientUuid,
+          invoice_no: invoiceNo,
+          order_type: payload.order_type,
+          table_no: payload.table_no,
+          customer_name: payload.customer_name,
+          shift_id: store.activeShift.id || null,
+          shift_code: store.activeShift.shift_code,
+          cashier_name: store.user?.name,
+          payment_method_id: pm.id,
+          payment_method_name: pm.name,
+          promo_code: payload.promo_code,
+          subtotal: totals.subtotal,
+          discount_amount: totals.discountAmount,
+          tax_amount: totals.taxAmount,
+          grand_total: totals.grandTotal,
+          paid_amount: paidAmount,
+          change_amount: changeAmount,
+          status: 'completed',
+          sync_status: 'pending',
+          created_at: nowIso,
+          items: pos.cart.map((c) => ({
+            product_id: c.product_id,
+            product_name: c.product_name,
+            qty: c.qty,
+            unit_price: c.unit_price,
+            subtotal: c.unit_price * c.qty,
+            variants: {
+              temperature: c.temperature,
+              sugar: c.sugar,
+              addons: c.addons,
+              note: c.note,
+            },
+          })),
+        };
+
+        await enqueueOfflineAction('create_sale', { ...payload, _local_preview: savedSale }, clientUuid);
+        store.recentSales = [savedSale, ...(store.recentSales || [])];
+        if (isCash) {
+          store.activeShift.expected_cash = Number(store.activeShift.expected_cash || 0) + totals.grandTotal;
+          store.drawerBalance = Number(store.drawerBalance || 0) + totals.grandTotal;
+        }
+        await idbSet('recent_sales', store.recentSales);
+        await idbSet('active_shift', store.activeShift);
+        await idbSet('drawer_balance', store.drawerBalance);
+        showToast(`Offline Mode: ${invoiceNo} masuk antrean sinkronisasi.`, 'warning');
+      }
+
+      // Clear cart
+      pos.cart = [];
+      pos.tableNo = '';
+      pos.customerName = '';
+      pos.promoCode = '';
+      pos.appliedPromo = null;
+      pos.paidAmount = '';
+
+      updateTopbarStatus();
+      renderPosView(container);
+
+      openSalePrintModal(savedSale, { isReprint: false, includeKitchen });
+    }, { loadingText: 'Menyimpan...' });
+  } finally {
+    isCheckoutSubmitting = false;
   }
-
-  // Clear cart
-  pos.cart = [];
-  pos.tableNo = '';
-  pos.customerName = '';
-  pos.promoCode = '';
-  pos.appliedPromo = null;
-  pos.paidAmount = '';
-
-  updateTopbarStatus();
-  renderPosView(container);
-
-  openSalePrintModal(savedSale, { isReprint: false, includeKitchen });
 }
