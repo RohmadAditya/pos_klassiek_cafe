@@ -134,7 +134,7 @@ export function renderPosView(container) {
                         : 'hover:border-[#B87A3D] hover:-translate-y-0.5 active:scale-[0.98]'
                     }">
                       <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-[#F3ECE1] mb-2.5 border border-[#E5DACB]/60">
-                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.src='${productFallbackSvg(p.name)}'" class="w-full h-full object-cover" />
+                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.onerror=null;this.src='${productFallbackSvg(p.name, p.badge_color || '#B87A3D')}'" class="w-full h-full object-cover" />
                         ${
                           disabled
                             ? '<span class="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-[#FEE2E2] text-[#B91C1C] text-[10px] font-bold">HABIS</span>'

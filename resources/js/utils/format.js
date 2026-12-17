@@ -87,10 +87,15 @@ export function productFallbackSvg(name = 'KL', color = '#B87A3D') {
     .toUpperCase() || 'KL';
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-    <rect width="160" height="160" rx="24" fill="#F3ECE1"/>
-    <circle cx="80" cy="64" r="30" fill="${color}" fill-opacity="0.16"/>
-    <path d="M58 58h36v18a18 18 0 0 1-36 0V58zm36 4h6a7 7 0 0 1 0 14h-6" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="80" y="126" text-anchor="middle" fill="#3E2415" font-family="-apple-system,sans-serif" font-size="18" font-weight="700">${escapeHtml(initials)}</text>
+    <rect width="160" height="160" fill="#F3ECE1"/>
+    <circle cx="80" cy="66" r="31" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-opacity="0.22" stroke-width="1.5"/>
+    <g transform="translate(62, 48) scale(1.5)" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 2v2"/>
+      <path d="M14 2v2"/>
+      <path d="M6 2v2"/>
+      <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>
+    </g>
+    <text x="80" y="124" text-anchor="middle" fill="#3E2415" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="16" font-weight="700" letter-spacing="1.5">${escapeHtml(initials)}</text>
   </svg>`;
   return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
 }
