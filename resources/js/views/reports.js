@@ -15,22 +15,22 @@ const repState = {
 const REPORT_CARDS = [
   {
     id: 'profit-loss',
-    title: 'Laporan Laba Rugi (Profit & Loss)',
-    desc: 'Pendapatan bersih, beban HPP snapshot, Operasional Non-Stock, beban operasional & laba bersih tanpa beban ganda.',
+    title: 'Laporan Laba Rugi Usaha',
+    desc: 'Ringkasan omzet bersih, modal menu terjual, biaya operasional harian, hingga laba bersih kafe.',
     icon: 'trending-up',
     restricted: true,
   },
   {
     id: 'cash-flow',
-    title: 'Laporan Arus Kas (Cash Flow)',
-    desc: 'Rincian kas masuk & keluar kanal Kas Laci Tunai vs Rekening/Non-Tunai serta mutasi antar akun.',
+    title: 'Laporan Arus Kas (Uang Masuk & Keluar)',
+    desc: 'Rincian uang masuk & keluar di Laci Kasir Tunai maupun Rekening Bank/Brankas, termasuk setor kas.',
     icon: 'wallet',
     restricted: false,
   },
   {
     id: 'general-ledger',
     title: 'Rincian Transaksi Buku Besar',
-    desc: 'Jurnal kronologis otomatis seluruh transaksi sistem beserta kode COA standar & saldo berjalan.',
+    desc: 'Catatan jurnal akuntansi otomatis seluruh transaksi beserta kategori akun & saldo berjalan.',
     icon: 'clipboard-list',
     restricted: true,
   },
@@ -44,14 +44,14 @@ const REPORT_CARDS = [
   {
     id: 'warehouse',
     title: 'Laporan Mutasi & Opname Gudang',
-    desc: 'Rekap stok awal, Stock In pembelian, Stock Out siap pakai, penyesuaian Stok Opname, dan stok akhir.',
+    desc: 'Rekap stok awal, pembelian masuk (beli), pemakaian keluar (pakai), penyesuaian opname, dan stok akhir.',
     icon: 'warehouse',
     restricted: false,
   },
   {
     id: 'cogs',
-    title: 'Laporan HPP & Analisis Margin (COGS)',
-    desc: 'Analisis beban HPP snapshot per menu, Food Cost Ratio (%), laba kotor, dan persentase margin.',
+    title: 'Laporan Modal Menu & Margin Keuntungan',
+    desc: 'Analisis modal pokok per menu, rasio modal bahan (Food Cost %), laba kotor, dan persentase untung.',
     icon: 'file-spreadsheet',
     restricted: true,
   },
@@ -199,25 +199,25 @@ export async function renderReportsView(container) {
       detail.innerHTML = `
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex justify-between items-center">
-            <h2 class="font-bold text-sm">Laporan Laba Rugi Operasional (Bebas Beban Ganda)</h2>
+            <h2 class="font-bold text-sm">Laporan Laba Rugi Usaha</h2>
             <span class="font-finance text-sm font-bold text-[#B87A3D]">${formatRupiah(d.net_operating_profit)}</span>
           </div>
           <div class="p-6 space-y-2.5 text-xs">
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>Pendapatan Penjualan Kotor</span><span class="font-finance font-bold">${formatRupiah(d.gross_sales)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Potongan Promo</span><span class="font-finance">-${formatRupiah(d.promo_discounts)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>Total Penjualan Kotor</span><span class="font-finance font-bold">${formatRupiah(d.gross_sales)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Potongan Promo / Diskon</span><span class="font-finance">-${formatRupiah(d.promo_discounts)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Pembatalan / Void Penjualan</span><span class="font-finance">-${formatRupiah(d.void_amount)}</span></div>
-            <div class="flex justify-between py-2 bg-[#F3ECE1] px-3 rounded-xl font-bold text-[#3E2415]"><span>Pendapatan Bersih (Net Sales)</span><span class="font-finance">${formatRupiah(d.net_sales)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Total HPP Produk & Add-On Terjual (Snapshot)</span><span class="font-finance">-${formatRupiah(d.total_cogs)}</span></div>
-            <div class="flex justify-between py-2 bg-[#DCFCE7] px-3 rounded-xl font-bold text-[#15803D]"><span>Laba Kotor (Gross Profit)</span><span class="font-finance">${formatRupiah(d.gross_profit)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(+) Pendapatan Lain-Lain (4201)</span><span class="font-finance">${formatRupiah(d.other_income)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Beban Operasional Non-Stock (5201)</span><span class="font-finance">-${formatRupiah(d.petty_cash_expenses)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Beban Utilitas, Gaji & Umum (5202)</span><span class="font-finance">-${formatRupiah(d.utility_salary_rent)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(-/+) Selisih Kas Shift & Stok Opname (5203)</span><span class="font-finance">${formatRupiah(-d.inventory_and_shift_variance)}</span></div>
+            <div class="flex justify-between py-2 bg-[#F3ECE1] px-3 rounded-xl font-bold text-[#3E2415]"><span>Omzet Penjualan Bersih</span><span class="font-finance">${formatRupiah(d.net_sales)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Modal Pokok Menu &amp; Add-On Terjual (HPP)</span><span class="font-finance">-${formatRupiah(d.total_cogs)}</span></div>
+            <div class="flex justify-between py-2 bg-[#DCFCE7] px-3 rounded-xl font-bold text-[#15803D]"><span>Laba Kotor</span><span class="font-finance">${formatRupiah(d.gross_profit)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(+) Pemasukan Lain-Lain</span><span class="font-finance">${formatRupiah(d.other_income)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Belanja Operasional Harian (Gas, Es, dll.)</span><span class="font-finance">-${formatRupiah(d.petty_cash_expenses)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Biaya Gaji, Listrik, Sewa &amp; Umum</span><span class="font-finance">-${formatRupiah(d.utility_salary_rent)}</span></div>
+            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(-/+) Selisih Uang Laci &amp; Selisih Stok Gudang</span><span class="font-finance">${formatRupiah(-d.inventory_and_shift_variance)}</span></div>
             <div class="flex justify-between py-3 bg-[#3E2415] text-[#FAF6F0] px-4 rounded-xl text-sm font-bold">
-              <span>Laba Bersih Operasional (Net Operating Profit)</span>
+              <span>Laba Bersih Usaha</span>
               <span class="font-finance text-[#B87A3D]">${formatRupiah(d.net_operating_profit)}</span>
             </div>
-            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Stock In Bahan Baku gudang (1201), Mutasi Setor Kas, dan Prive Pemilik (3102) tidak mengurangi Laba Bersih Operasional.</p>
+            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Belanja stok bahan baku yang masih di gudang, pindah dana antar rekening, dan penarikan profit pribadi pemilik (Prive) tidak mengurangi Laba Bersih Usaha.</p>
           </div>
         </div>`;
     } else if (store.reportType === 'cash-flow') {
@@ -225,22 +225,22 @@ export async function renderReportsView(container) {
       detail.innerHTML = `
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div class="bg-white rounded-2xl border border-[#E5DACB] p-5 shadow-card space-y-2 text-xs">
-            <h3 class="font-bold text-sm text-[#3E2415] border-b border-[#E5DACB] pb-2">Kanal Kas Laci Tunai (1101)</h3>
-            <div class="flex justify-between"><span>Penjualan POS Tunai</span><span class="font-finance font-bold text-[#15803D]">+${formatRupiah(d.drawer_channel?.sales_in || 0)}</span></div>
-            <div class="flex justify-between"><span>Pemasukan Non-Kasir Laci</span><span class="font-finance">+${formatRupiah(d.drawer_channel?.non_cashier_in || 0)}</span></div>
-            <div class="flex justify-between text-[#B91C1C]"><span>Stock In & Operasional Non-Stock Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.purchases_out || 0)}</span></div>
-            <div class="flex justify-between text-[#B91C1C]"><span>Pengeluaran Non-Kasir Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.non_cashier_out || 0)}</span></div>
+            <h3 class="font-bold text-sm text-[#3E2415] border-b border-[#E5DACB] pb-2">Uang Tunai di Laci Kasir</h3>
+            <div class="flex justify-between"><span>Penjualan Tunai Masuk</span><span class="font-finance font-bold text-[#15803D]">+${formatRupiah(d.drawer_channel?.sales_in || 0)}</span></div>
+            <div class="flex justify-between"><span>Pemasukan Lain ke Laci</span><span class="font-finance">+${formatRupiah(d.drawer_channel?.non_cashier_in || 0)}</span></div>
+            <div class="flex justify-between text-[#B91C1C]"><span>Belanja Bahan &amp; Operasional dari Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.purchases_out || 0)}</span></div>
+            <div class="flex justify-between text-[#B91C1C]"><span>Pengeluaran Non-Kasir dari Laci</span><span class="font-finance">-${formatRupiah(d.drawer_channel?.non_cashier_out || 0)}</span></div>
           </div>
           ${
             d.scope === 'all_accounts'
               ? `<div class="bg-white rounded-2xl border border-[#E5DACB] p-5 shadow-card space-y-2 text-xs">
-                   <h3 class="font-bold text-sm text-[#3E2415] border-b border-[#E5DACB] pb-2">Kanal Non-Tunai / Bank & Brankas</h3>
-                   <div class="flex justify-between"><span>Penjualan POS Non-Tunai (QRIS/Debit)</span><span class="font-finance font-bold text-[#15803D]">+${formatRupiah(d.non_cash_channel?.sales_in || 0)}</span></div>
-                   <div class="flex justify-between"><span>Pemasukan Non-Kasir Bank/Brankas</span><span class="font-finance">+${formatRupiah(d.non_cash_channel?.non_cashier_in || 0)}</span></div>
-                   <div class="flex justify-between text-[#B91C1C]"><span>Pembelian Transfer / Pusat</span><span class="font-finance">-${formatRupiah(d.non_cash_channel?.purchases_out || 0)}</span></div>
-                   <div class="flex justify-between text-[#B91C1C]"><span>Pengeluaran Non-Kasir (Utilitas/Prive)</span><span class="font-finance">-${formatRupiah(d.non_cash_channel?.non_cashier_out || 0)}</span></div>
+                   <h3 class="font-bold text-sm text-[#3E2415] border-b border-[#E5DACB] pb-2">Rekening Bank &amp; Brankas</h3>
+                   <div class="flex justify-between"><span>Penjualan Non-Tunai (QRIS / Debit)</span><span class="font-finance font-bold text-[#15803D]">+${formatRupiah(d.non_cash_channel?.sales_in || 0)}</span></div>
+                   <div class="flex justify-between"><span>Pemasukan Lain ke Bank / Brankas</span><span class="font-finance">+${formatRupiah(d.non_cash_channel?.non_cashier_in || 0)}</span></div>
+                   <div class="flex justify-between text-[#B91C1C]"><span>Pembelian via Transfer / Kas Pusat</span><span class="font-finance">-${formatRupiah(d.non_cash_channel?.purchases_out || 0)}</span></div>
+                   <div class="flex justify-between text-[#B91C1C]"><span>Pengeluaran Non-Kasir (Gaji, Utilitas, Prive)</span><span class="font-finance">-${formatRupiah(d.non_cash_channel?.non_cashier_out || 0)}</span></div>
                    <div class="flex justify-between pt-2 border-t border-[#E5DACB] font-bold text-[#3E2415]">
-                     <span>Arus Kas Bersih Total</span>
+                     <span>Selisih Uang Masuk vs Keluar Total</span>
                      <span class="font-finance">${formatRupiah(d.net_cash_flow || 0)}</span>
                    </div>
                  </div>`
@@ -251,7 +251,10 @@ export async function renderReportsView(container) {
           }
         </div>
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
-          <div class="px-5 py-3 bg-[#F3ECE1] border-b border-[#E5DACB] font-bold text-xs text-[#3E2415]">Mutasi / Setor Kas Internal (Tanpa Memengaruhi Arus Kas Bersih Total)</div>
+          <div class="px-5 py-3 bg-[#F3ECE1] border-b border-[#E5DACB] text-xs text-[#3E2415]">
+            <span class="font-bold">Pindah Dana / Setor Kas ke Bank</span>
+            <span class="text-[#6E5849] ml-1">— Hanya memindahkan uang antar rekening internal, tidak mengubah total saldo usaha.</span>
+          </div>
           <div class="overflow-x-auto">
             <table id="repCashFlowTransfersTable" class="w-full text-left text-xs">
               <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 px-4">No</th><th class="py-2.5 px-3">Dari</th><th class="py-2.5 px-3">Tujuan</th><th class="py-2.5 px-3">Keterangan</th><th class="py-2.5 px-4 text-right">Nominal</th></tr></thead>
@@ -265,12 +268,15 @@ export async function renderReportsView(container) {
       const coaParam = repState.coaId ? `&coa_id=${repState.coaId}` : '';
       const d = await apiFetch(`/api/reports/general-ledger?${qs}${coaParam}`);
       detail.innerHTML = `
+        <div class="bg-[#FAF6F0] rounded-2xl border border-[#E5DACB] px-4 py-2.5 text-[11.5px] text-[#6E5849]">
+          <strong class="text-[#3E2415]">Info Buku Besar:</strong> Catatan jurnal akuntansi otomatis (Debit/Kredit standar akuntansi). Untuk melihat uang masuk &amp; keluar secara praktis, gunakan <strong>Laporan Arus Kas</strong>.
+        </div>
         <div class="bg-white rounded-2xl border border-[#E5DACB] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <label class="font-bold text-[#3E2415]">Filter Akun COA:</label>
+            <label class="font-bold text-[#3E2415]">Filter Jenis Akun:</label>
             <div class="w-64">
               <select id="glCoaFilter" class="w-full px-3 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
-                <option value="">Semua Akun COA</option>
+                <option value="">Semua Jenis Akun</option>
                 ${(d.coas || []).map((c) => `<option value="${c.id}" ${String(repState.coaId) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.code)} — ${escapeHtml(c.name)}</option>`).join('')}
               </select>
             </div>
@@ -284,7 +290,7 @@ export async function renderReportsView(container) {
           <div class="overflow-x-auto">
             <table id="repGeneralLedgerTable" class="w-full text-left border-collapse min-w-[780px] text-xs">
               <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Tanggal</th><th class="py-3 px-3">No. Ref</th><th class="py-3 px-3">Akun COA</th><th class="py-3 px-3">Keterangan</th><th class="py-3 px-3 text-right">Debit</th><th class="py-3 px-3 text-right">Kredit</th><th class="py-3 pl-3 pr-5 text-right">Saldo Berjalan</th>
+                <th class="py-3 pl-5 pr-3">Tanggal</th><th class="py-3 px-3">No. Ref</th><th class="py-3 px-3">Akun</th><th class="py-3 px-3">Keterangan</th><th class="py-3 px-3 text-right">Debit</th><th class="py-3 px-3 text-right">Kredit</th><th class="py-3 pl-3 pr-5 text-right">Saldo Berjalan</th>
               </tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
                 ${(d.entries || []).map((e) => `<tr><td class="py-2.5 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(e.entry_date) || 0}">${escapeHtml(formatDateTime(e.entry_date))}</td><td class="py-2.5 px-3 font-finance font-bold">${escapeHtml(e.reference_no)}</td><td class="py-2.5 px-3 font-semibold">${escapeHtml(e.account_name)}</td><td class="py-2.5 px-3 text-[#6E5849]">${escapeHtml(e.description || '-')}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]" data-order="${Number(e.debit) || 0}">${e.debit > 0 ? formatRupiah(e.debit) : '-'}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]" data-order="${Number(e.credit) || 0}">${e.credit > 0 ? formatRupiah(e.credit) : '-'}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold" data-order="${Number(e.running_balance) || 0}">${formatRupiah(e.running_balance)}</td></tr>`).join('')}
@@ -337,7 +343,7 @@ export async function renderReportsView(container) {
           </div>
           <div class="overflow-x-auto">
             <table id="repWarehouseTable" class="w-full text-left text-xs min-w-[760px]">
-              <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 pl-5 pr-3">Bahan Baku</th><th class="py-2.5 px-3 text-right">Stok Awal</th><th class="py-2.5 px-3 text-right">Stock In</th><th class="py-2.5 px-3 text-right">Stock Out</th><th class="py-2.5 px-3 text-right">Opname</th><th class="py-2.5 px-3 text-right">Stok Akhir</th><th class="py-2.5 pl-3 pr-5 text-right">Nilai Aset</th></tr></thead>
+              <thead><tr class="border-b border-[#E5DACB] text-[11px] text-[#6E5849] uppercase"><th class="py-2.5 pl-5 pr-3">Bahan Baku</th><th class="py-2.5 px-3 text-right">Stok Awal</th><th class="py-2.5 px-3 text-right">Masuk (Beli)</th><th class="py-2.5 px-3 text-right">Keluar (Pakai)</th><th class="py-2.5 px-3 text-right">Penyesuaian Opname</th><th class="py-2.5 px-3 text-right">Stok Akhir</th><th class="py-2.5 pl-3 pr-5 text-right">Nilai Aset</th></tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
                 ${(d.items || []).map((it) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(it.name)} <span class="text-[#6E5849] font-normal">(${escapeHtml(it.unit)})</span></td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(it.start_stock) || 0}">${it.start_stock}</td><td class="py-2.5 px-3 text-right font-finance text-[#15803D]" data-order="${Number(it.stock_in) || 0}">+${it.stock_in}</td><td class="py-2.5 px-3 text-right font-finance text-[#B45309]" data-order="${Number(it.stock_out) || 0}">-${it.stock_out}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(it.opname_adjustment) || 0}">${it.opname_adjustment}</td><td class="py-2.5 px-3 text-right font-finance font-bold" data-order="${Number(it.current_stock) || 0}">${it.current_stock}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold" data-order="${Number(it.asset_value) || 0}">${formatRupiah(it.asset_value)}</td></tr>`).join('')}
               </tbody>
@@ -361,16 +367,20 @@ export async function renderReportsView(container) {
           </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]"><span class="text-[#6E5849]">Total Beban HPP</span><p class="font-finance font-bold text-lg text-[#B91C1C] mt-1">${formatRupiah(d.summary.total_hpp)}</p></div>
+          <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]"><span class="text-[#6E5849]">Total Modal Menu (HPP)</span><p class="font-finance font-bold text-lg text-[#B91C1C] mt-1">${formatRupiah(d.summary.total_hpp)}</p></div>
           <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]"><span class="text-[#6E5849]">Total Omzet Bersih</span><p class="font-finance font-bold text-lg text-[#3E2415] mt-1">${formatRupiah(d.summary.net_revenue)}</p></div>
           <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]"><span class="text-[#6E5849]">Total Laba Kotor</span><p class="font-finance font-bold text-lg text-[#15803D] mt-1">${formatRupiah(d.summary.gross_profit)}</p></div>
-          <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]"><span class="text-[#6E5849]">Food Cost Ratio</span><p class="font-finance font-bold text-lg text-[#B87A3D] mt-1">${d.summary.food_cost_ratio_pct}%</p></div>
+          <div class="bg-white p-4 rounded-2xl border border-[#E5DACB]">
+            <span class="text-[#6E5849]">Rasio Modal (Food Cost)</span>
+            <p class="font-finance font-bold text-lg text-[#B87A3D] mt-1">${d.summary.food_cost_ratio_pct}%</p>
+            <span class="text-[10.5px] text-[#6E5849]">Porsi modal dari omzet (lebih kecil lebih efisien)</span>
+          </div>
         </div>
         <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden">
           <div class="overflow-x-auto">
             <table id="repCogsTable" class="w-full text-left text-xs min-w-[760px]">
               <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Nama Produk</th><th class="py-3 px-3">Kategori</th><th class="py-3 px-3 text-right">Qty Terjual</th><th class="py-3 px-3 text-right">HPP Satuan (Snapshot)</th><th class="py-3 px-3 text-right">Total HPP</th><th class="py-3 px-3 text-right">Total Penjualan</th><th class="py-3 px-3 text-right">Laba Kotor</th><th class="py-3 pl-3 pr-5 text-right">Margin</th>
+                <th class="py-3 pl-5 pr-3">Nama Menu</th><th class="py-3 px-3">Kategori</th><th class="py-3 px-3 text-right">Qty Terjual</th><th class="py-3 px-3 text-right">Modal per Porsi</th><th class="py-3 px-3 text-right">Total Modal</th><th class="py-3 px-3 text-right">Total Penjualan</th><th class="py-3 px-3 text-right">Laba Kotor</th><th class="py-3 pl-3 pr-5 text-right">Margin Untung</th>
               </tr></thead>
               <tbody class="divide-y divide-[#E5DACB]/60">
                 ${(d.items || []).map((r) => `<tr><td class="py-2.5 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(r.product_name)}</td><td class="py-2.5 px-3">${escapeHtml(r.category_name)}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(r.qty_sold) || 0}">${r.qty_sold}</td><td class="py-2.5 px-3 text-right font-finance" data-order="${Number(r.unit_hpp_snapshot) || 0}">${formatRupiah(r.unit_hpp_snapshot)}</td><td class="py-2.5 px-3 text-right font-finance text-[#B91C1C]" data-order="${Number(r.total_hpp) || 0}">${formatRupiah(r.total_hpp)}</td><td class="py-2.5 px-3 text-right font-finance font-bold" data-order="${Number(r.total_sales) || 0}">${formatRupiah(r.total_sales)}</td><td class="py-2.5 px-3 text-right font-finance font-bold text-[#15803D]" data-order="${Number(r.gross_profit) || 0}">${formatRupiah(r.gross_profit)}</td><td class="py-2.5 pl-3 pr-5 text-right font-finance font-bold text-[#B87A3D]" data-order="${Number(r.gross_margin_pct) || 0}">${r.gross_margin_pct}%</td></tr>`).join('')}

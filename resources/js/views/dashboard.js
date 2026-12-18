@@ -141,7 +141,7 @@ function paintDashboardData(data) {
           <span class="inline-flex items-center gap-2 text-xs font-semibold text-[#6E5849]">
             <i data-lucide="wallet" class="w-4 h-4 text-[#B87A3D]"></i> Total Omzet Bersih
           </span>
-          <span data-tooltip="Penjualan selesai dikurangi promo & void" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
+          <span data-tooltip="Total penjualan selesai setelah diskon promo & tidak termasuk nota void" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
         </div>
         <p class="font-finance font-bold text-[22px] text-[#3E2415]">${formatRupiah(k.net_revenue || 0)}</p>
         <p class="text-[11px] text-[#6E5849] mt-2">Periode ${escapeHtml(data.period?.start)} s/d ${escapeHtml(data.period?.end)}</p>
@@ -150,12 +150,12 @@ function paintDashboardData(data) {
       <div class="kpi-card animate-fade-up stagger-2 bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card">
         <div class="flex items-center justify-between mb-3">
           <span class="inline-flex items-center gap-2 text-xs font-semibold text-[#6E5849]">
-            <i data-lucide="truck" class="w-4 h-4 text-[#B87A3D]"></i> ${showHpp ? 'Stock In & Beban HPP' : 'Stock In & Non-Stock'}
+            <i data-lucide="truck" class="w-4 h-4 text-[#B87A3D]"></i> ${showHpp ? 'Modal Menu Terjual (HPP)' : 'Belanja Bahan & Operasional'}
           </span>
-          <span data-tooltip="${showHpp ? 'Akumulasi Stock In/Non-Stock aktif & snapshot HPP terjual' : 'Total nota Stock In Bahan Baku & Operasional Non-Stock aktif'}" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
+          <span data-tooltip="${showHpp ? 'Total modal pokok dari menu yang laku terjual (dihitung sesuai harga modal saat transaksi)' : 'Total belanja stok bahan baku & pengeluaran operasional harian'}" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
         </div>
         <p class="font-finance font-bold text-[22px] text-[#3E2415]">${formatRupiah(showHpp ? k.total_hpp || 0 : k.total_purchases || 0)}</p>
-        <p class="text-[11px] text-[#6E5849] mt-2">Belanja Logistik: <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(k.total_purchases || 0)}</span></p>
+        <p class="text-[11px] text-[#6E5849] mt-2">Belanja Bahan &amp; Operasional: <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(k.total_purchases || 0)}</span></p>
       </div>
 
       ${
@@ -168,7 +168,7 @@ function paintDashboardData(data) {
                  <span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-bold font-finance">${k.gross_margin_pct ?? 0}%</span>
                </div>
                <p class="font-finance font-bold text-[22px] text-[#15803D]">${formatRupiah(k.gross_profit || 0)}</p>
-               <p class="text-[11px] text-[#6E5849] mt-2">Khusus Superadmin & Owner (Snapshot HPP)</p>
+               <p class="text-[11px] text-[#6E5849] mt-2">Omzet bersih dikurangi modal menu terjual</p>
              </div>`
           : `<div class="kpi-card animate-fade-up stagger-3 bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card">
                <div class="flex items-center justify-between mb-3">
@@ -188,7 +188,7 @@ function paintDashboardData(data) {
           </span>
         </div>
         <p class="font-finance font-bold text-[22px] text-[#3E2415]">${k.total_transactions || 0} <span class="text-xs font-medium text-[#6E5849]">Order</span></p>
-        <p class="text-[11px] text-[#6E5849] mt-2">AOV: <span class="font-finance font-bold text-[#B87A3D]">${formatRupiah(k.avg_order_value || 0)}</span></p>
+        <p class="text-[11px] text-[#6E5849] mt-2">Rata-rata per Transaksi: <span class="font-finance font-bold text-[#B87A3D]">${formatRupiah(k.avg_order_value || 0)}</span></p>
       </div>
     </section>
 
