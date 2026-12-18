@@ -120,12 +120,28 @@ export async function renderDashboardView(container) {
   }
 }
 
+function renderDeltaBadge(pct) {
+  if (pct === null || pct === undefined) return '';
+  const num = Number(pct) || 0;
+  if (num > 0) {
+    return `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#DCFCE7] text-[#15803D] text-[10px] font-finance font-bold">↑ +${num}%</span>`;
+  }
+  if (num < 0) {
+    return `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#FEE2E2] text-[#B91C1C] text-[10px] font-finance font-bold">↓ ${num}%</span>`;
+  }
+  return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F3ECE1] text-[#6E5849] text-[10px] font-finance font-bold">0%</span>`;
+}
+
 function paintDashboardData(data) {
   const body = document.getElementById('dashBodyContent');
   if (!body) return;
 
   const k = data.kpis || {};
   const showHpp = canSeeHpp() && typeof k.gross_profit === 'number';
+  const peak = data.peak_hours || { labels: [], orders: [], revenues: [], busiest_hour: null, busiest_count: 0 };
+  const orderMix = data.order_type_mix || { dine_in: { count: 0, total: 0, pct: 0 }, takeaway: { count: 0, total: 0, pct: 0 } };
+  const catMix = data.category_mix || [];
+  const voidSum = data.void_summary || { count: 0, total: 0 };
 
   body.innerHTML = `
     ${
@@ -143,8 +159,11 @@ function paintDashboardData(data) {
           </span>
           <span data-tooltip="Total penjualan selesai setelah diskon promo & tidak termasuk nota void" class="text-[#6E5849]/70 cursor-help"><i data-lucide="info" class="w-3.5 h-3.5"></i></span>
         </div>
-        <p class="font-finance font-bold text-[22px] text-[#3E2415]">${formatRupiah(k.net_revenue || 0)}</p>
-        <p class="text-[11px] text-[#6E5849] mt-2">Periode ${escapeHtml(data.period?.start)} s/d ${escapeHtml(data.period?.end)}</p>
+        <div class="flex items-baseline justify-between gap-2">
+          <p class="font-finance font-bold text-[22px] text-[#3E2415]">${formatRupiah(k.net_revenue || 0)}</p>
+          ${renderDeltaBadge(k.revenue_change_pct)}
+        </div>
+        <p class="text-[11px] text-[#6E5849] mt-2">vs periode lalu (${formatCompactRupiah(k.prev_revenue || 0)})</p>
       </div>
 
       <div class="kpi-card animate-fade-up stagger-2 bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card">
@@ -186,6 +205,7 @@ function paintDashboardData(data) {
           <span class="inline-flex items-center gap-2 text-xs font-semibold text-[#6E5849]">
             <i data-lucide="receipt-text" class="w-4 h-4 text-[#B87A3D]"></i> Transaksi & Rata-rata Order
           </span>
+          ${renderDeltaBadge(k.transactions_change_pct)}
         </div>
         <p class="font-finance font-bold text-[22px] text-[#3E2415]">${k.total_transactions || 0} <span class="text-xs font-medium text-[#6E5849]">Order</span></p>
         <p class="text-[11px] text-[#6E5849] mt-2">Rata-rata per Transaksi: <span class="font-finance font-bold text-[#B87A3D]">${formatRupiah(k.avg_order_value || 0)}</span></p>
@@ -230,6 +250,104 @@ function paintDashboardData(data) {
               </div>`
             )
             .join('')}
+        </div>
+      </div>
+    </section>
+
+    <!-- Operational Insights Row: Peak Hours by Order + Order Type Mix, Void Control & Category Revenue -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="font-bold text-base text-[#3E2415]">Jam Ramai Berdasarkan Pesanan</h2>
+            <p class="text-[11.5px] text-[#6E5849]">Distribusi jumlah order per jam untuk atur shift &amp; stok bahan</p>
+          </div>
+          ${
+            peak.busiest_count > 0
+              ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] text-[11px] font-bold text-[#3E2415]">
+                   <i data-lucide="clock" class="w-3.5 h-3.5 text-[#B87A3D]"></i>
+                   Jam Puncak: <span class="font-finance text-[#B87A3D]">${escapeHtml(peak.busiest_hour)}</span> (${peak.busiest_count} Order)
+                 </span>`
+              : `<span class="text-[11px] text-[#6E5849]">Belum ada pesanan</span>`
+          }
+        </div>
+        <div class="relative flex-1 min-h-[220px] w-full">
+          <canvas id="klassiekPeakHoursChart"></canvas>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 flex flex-col gap-4">
+        <!-- Dine-In vs Takeaway + Void Control -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm text-[#3E2415]">Dine-In vs Takeaway</h2>
+            <span class="text-[11px] font-semibold text-[#6E5849]">${k.total_transactions || 0} Order</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]/80">
+              <div class="flex items-center justify-between text-[#6E5849] mb-1">
+                <span class="font-semibold">Dine-In</span>
+                <span class="font-finance font-bold text-[#3E2415]">${orderMix.dine_in?.pct ?? 0}%</span>
+              </div>
+              <p class="font-finance font-bold text-sm text-[#3E2415]">${orderMix.dine_in?.count ?? 0} Order</p>
+              <p class="font-finance text-[11px] text-[#B87A3D] mt-0.5">${formatRupiah(orderMix.dine_in?.total ?? 0)}</p>
+            </div>
+            <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]/80">
+              <div class="flex items-center justify-between text-[#6E5849] mb-1">
+                <span class="font-semibold">Takeaway</span>
+                <span class="font-finance font-bold text-[#3E2415]">${orderMix.takeaway?.pct ?? 0}%</span>
+              </div>
+              <p class="font-finance font-bold text-sm text-[#3E2415]">${orderMix.takeaway?.count ?? 0} Order</p>
+              <p class="font-finance text-[11px] text-[#B87A3D] mt-0.5">${formatRupiah(orderMix.takeaway?.total ?? 0)}</p>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[#E5DACB] flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg flex items-center justify-center ${voidSum.count > 0 ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#F3ECE1] text-[#6E5849]'}">
+                <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+              </span>
+              <div>
+                <p class="font-bold text-[#3E2415]">Kontrol Void / Pembatalan</p>
+                <p class="text-[11px] ${voidSum.count > 0 ? 'text-[#B91C1C] font-semibold' : 'text-[#6E5849]'}">
+                  ${voidSum.count} nota void · ${formatRupiah(voidSum.total)}
+                </p>
+              </div>
+            </div>
+            <button onclick="window.KlassiekApp.navigateTo('history')" class="text-[11px] font-semibold text-[#B87A3D] hover:underline shrink-0">Cek Riwayat →</button>
+          </div>
+        </div>
+
+        <!-- Category Revenue Mix -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5DACB] shadow-card space-y-3 flex-1">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm text-[#3E2415]">Omzet per Kategori Menu</h2>
+            <span class="text-[11px] text-[#6E5849]">Kontribusi</span>
+          </div>
+          <div class="space-y-2.5 text-xs">
+            ${
+              catMix.length === 0
+                ? '<p class="text-[#6E5849] text-center py-2">Belum ada penjualan kategori periode ini.</p>'
+                : catMix
+                    .slice(0, 5)
+                    .map(
+                      (c) => `
+                      <div class="space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="inline-flex items-center gap-1.5 font-semibold text-[#3E2415] truncate">
+                            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${escapeHtml(c.badge_color || '#B87A3D')}"></span>
+                            ${escapeHtml(c.name)} <span class="text-[10.5px] font-normal text-[#6E5849]">(${c.qty} item)</span>
+                          </span>
+                          <span class="font-finance font-bold text-[#3E2415] shrink-0">${formatCompactRupiah(c.total)} <span class="text-[10.5px] text-[#6E5849] font-normal">(${c.pct}%)</span></span>
+                        </div>
+                        <div class="w-full h-1.5 rounded-full bg-[#F3ECE1] overflow-hidden">
+                          <div class="h-full rounded-full" style="width: ${Math.min(100, Math.max(2, c.pct))}%; background-color: ${escapeHtml(c.badge_color || '#B87A3D')}"></div>
+                        </div>
+                      </div>`
+                    )
+                    .join('')
+            }
+          </div>
         </div>
       </div>
     </section>
@@ -516,6 +634,70 @@ function initCharts(data) {
         circumference: 180,
         cutout: '58%',
         plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      },
+    });
+  }
+
+  // Peak Hours by Order Bar Chart
+  const peakCanvas = document.getElementById('klassiekPeakHoursChart');
+  if (peakCanvas && data.peak_hours) {
+    const orders = data.peak_hours.orders || [];
+    const revenues = data.peak_hours.revenues || [];
+    const maxOrders = Math.max(0, ...orders);
+
+    store.charts.peakHours = new Chart(peakCanvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: data.peak_hours.labels || [],
+        datasets: [
+          {
+            label: 'Pesanan',
+            data: orders,
+            backgroundColor: orders.map((v) => (v > 0 && v === maxOrders ? '#3E2415' : '#D7A370')),
+            hoverBackgroundColor: '#B87A3D',
+            borderRadius: 6,
+            borderSkipped: false,
+            barPercentage: 0.72,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#2A170D',
+            titleColor: '#F3ECE1',
+            bodyColor: '#FFFFFF',
+            padding: 10,
+            cornerRadius: 10,
+            callbacks: {
+              label: (item) => {
+                const idx = item.dataIndex;
+                const rev = revenues[idx] || 0;
+                return ` ${item.parsed.y} Order (${formatRupiah(rev)})`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            border: { display: false },
+            ticks: { color: '#6E5849', font: { size: 10.5 } },
+          },
+          y: {
+            beginAtZero: true,
+            border: { display: false },
+            grid: { color: '#F3ECE1' },
+            ticks: {
+              color: '#6E5849',
+              font: { size: 10.5 },
+              precision: 0,
+            },
+          },
+        },
       },
     });
   }

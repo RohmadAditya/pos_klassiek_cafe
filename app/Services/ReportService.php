@@ -31,12 +31,29 @@ class ReportService
         $completedSales = Sale::query()
             ->where('status', 'completed')
             ->whereBetween('created_at', [$start, $end])
-            ->with(['paymentMethod', 'items'])
+            ->with(['paymentMethod', 'items.product.category'])
             ->get();
 
         $netRevenue = round((float) $completedSales->sum('grand_total'), 2);
         $totalTransactions = $completedSales->count();
         $avgOrderValue = $totalTransactions > 0 ? round($netRevenue / $totalTransactions, 2) : 0.0;
+
+        // Previous period comparison (same span immediately preceding $start)
+        $periodDays = max(1, (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1);
+        $prevEnd = $start->copy()->subDay()->endOfDay();
+        $prevStart = $prevEnd->copy()->subDays($periodDays - 1)->startOfDay();
+        $prevSalesQuery = Sale::query()
+            ->where('status', 'completed')
+            ->whereBetween('created_at', [$prevStart, $prevEnd]);
+        $prevRevenue = round((float) (clone $prevSalesQuery)->sum('grand_total'), 2);
+        $prevTransactions = (int) (clone $prevSalesQuery)->count();
+
+        $calcPctChange = static function (float $current, float $previous): ?float {
+            if ($previous > 0) {
+                return round((($current - $previous) / $previous) * 100, 1);
+            }
+            return $current > 0 ? 100.0 : 0.0;
+        };
 
         $activePurchases = Purchase::query()
             ->where('status', 'active')
@@ -68,6 +85,77 @@ class ReportService
             $cursor->addDay();
             $limit++;
         }
+
+        // Peak hours by order count
+        $hourlyBuckets = $completedSales->groupBy(fn (Sale $s) => (int) $s->created_at->format('G'));
+        $activeHours = $hourlyBuckets->keys()->all();
+        $minHour = ! empty($activeHours) ? min(8, min($activeHours)) : 8;
+        $maxHour = ! empty($activeHours) ? max(22, max($activeHours)) : 22;
+
+        $peakLabels = [];
+        $peakOrders = [];
+        $peakRevenues = [];
+        $busiestHour = null;
+        $busiestCount = 0;
+
+        for ($h = $minHour; $h <= $maxHour; $h++) {
+            $bucket = $hourlyBuckets->get($h);
+            $cnt = $bucket ? $bucket->count() : 0;
+            $rev = $bucket ? round((float) $bucket->sum('grand_total'), 2) : 0.0;
+            $label = sprintf('%02d:00', $h);
+            $peakLabels[] = $label;
+            $peakOrders[] = $cnt;
+            $peakRevenues[] = $rev;
+            if ($cnt > $busiestCount) {
+                $busiestCount = $cnt;
+                $busiestHour = $label;
+            }
+        }
+
+        // Dine-In vs Takeaway mix
+        $dineInSales = $completedSales->where('order_type', 'dine_in');
+        $takeawaySales = $completedSales->where('order_type', 'takeaway');
+        $dineInCount = $dineInSales->count();
+        $takeawayCount = $takeawaySales->count();
+        $orderTypeMix = [
+            'dine_in' => [
+                'count' => $dineInCount,
+                'total' => round((float) $dineInSales->sum('grand_total'), 2),
+                'pct' => $totalTransactions > 0 ? round(($dineInCount / $totalTransactions) * 100, 1) : 0.0,
+            ],
+            'takeaway' => [
+                'count' => $takeawayCount,
+                'total' => round((float) $takeawaySales->sum('grand_total'), 2),
+                'pct' => $totalTransactions > 0 ? round(($takeawayCount / $totalTransactions) * 100, 1) : 0.0,
+            ],
+        ];
+
+        // Category revenue mix
+        $categoryMix = $completedSales
+            ->flatMap(fn (Sale $s) => $s->items)
+            ->groupBy(fn (SaleItem $item) => $item->product?->category?->name ?? 'Lainnya')
+            ->map(function ($group, $name) use ($netRevenue) {
+                $first = $group->first();
+                $total = round((float) $group->sum('subtotal'), 2);
+                return [
+                    'name' => $name,
+                    'badge_color' => $first?->product?->category?->badge_color ?? '#B87A3D',
+                    'qty' => (int) $group->sum('qty'),
+                    'total' => $total,
+                    'pct' => $netRevenue > 0 ? round(($total / $netRevenue) * 100, 1) : 0.0,
+                ];
+            })
+            ->sortByDesc('total')
+            ->values();
+
+        // Void control summary
+        $voidQuery = Sale::query()
+            ->where('status', 'void')
+            ->whereBetween('created_at', [$start, $end]);
+        $voidSummary = [
+            'count' => (int) (clone $voidQuery)->count(),
+            'total' => round((float) (clone $voidQuery)->sum('grand_total'), 2),
+        ];
 
         // Payment composition
         $paymentMix = $completedSales
@@ -114,8 +202,12 @@ class ReportService
 
         $kpis = [
             'net_revenue' => $netRevenue,
+            'prev_revenue' => $prevRevenue,
+            'revenue_change_pct' => $calcPctChange($netRevenue, $prevRevenue),
             'total_purchases' => round((float) $activePurchases, 2),
             'total_transactions' => $totalTransactions,
+            'prev_transactions' => $prevTransactions,
+            'transactions_change_pct' => $calcPctChange((float) $totalTransactions, (float) $prevTransactions),
             'avg_order_value' => $avgOrderValue,
         ];
 
@@ -138,6 +230,16 @@ class ReportService
                 'sales' => $salesTrend,
                 'purchases' => $purchaseTrend,
             ],
+            'peak_hours' => [
+                'labels' => $peakLabels,
+                'orders' => $peakOrders,
+                'revenues' => $peakRevenues,
+                'busiest_hour' => $busiestHour,
+                'busiest_count' => $busiestCount,
+            ],
+            'order_type_mix' => $orderTypeMix,
+            'category_mix' => $categoryMix,
+            'void_summary' => $voidSummary,
             'payment_mix' => $paymentMix,
             'top_products' => $topProducts,
             'recent_sales' => $recentSales,
