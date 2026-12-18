@@ -156,9 +156,19 @@
       </header>
 
       <!-- Scrollable Main Workspace Container -->
-      <main id="mainContent" class="flex-1 overflow-y-auto px-4 lg:px-1 pt-4 pb-24 lg:pb-8 space-y-5">
+      <main id="mainContent" class="flex-1 overflow-y-auto px-4 lg:px-1 pt-4 pb-20 lg:pb-6 space-y-5">
         <!-- Views rendered dynamically -->
       </main>
+
+      <footer class="shrink-0 px-4 lg:px-1 py-1.5 border-t border-[#E5DACB]/70 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#6E5849] print:hidden">
+        <span>&copy; {{ date('Y') }} Klassiek POS</span>
+        <span>
+          Developed by
+          <a href="https://rohmadaditya.my.id" target="_blank" rel="noopener noreferrer" class="font-semibold text-[#3E2415] hover:text-[#B87A3D] underline decoration-[#B87A3D]/50 underline-offset-2 transition-colors">
+            rohmadaditya.my.id
+          </a>
+        </span>
+      </footer>
     </div>
   </div>
 

@@ -9,6 +9,46 @@ $renderShell = fn (Request $request, ?string $initialView = null) => view('app',
 
 Route::get('/', fn (Request $r) => $renderShell($r, null))->name('home');
 Route::get('/login', fn (Request $r) => $renderShell($r, 'login'))->name('login');
+Route::get('/manifest.webmanifest', function () {
+    return response()->json([
+        'id' => '/',
+        'name' => 'Klassiek POS — Kasir, Gudang & Keuangan Kafe',
+        'short_name' => 'Klassiek POS',
+        'description' => 'Sistem Kasir POS, Gudang & Keuangan Kafe Offline-First PWA untuk Klassiek.',
+        'start_url' => '/',
+        'scope' => '/',
+        'display' => 'standalone',
+        'background_color' => '#FAF6F0',
+        'theme_color' => '#3E2415',
+        'orientation' => 'any',
+        'icons' => [
+            [
+                'src' => '/icons/icon-192x192.png',
+                'sizes' => '192x192',
+                'type' => 'image/png',
+                'purpose' => 'any',
+            ],
+            [
+                'src' => '/icons/icon-192x192.png',
+                'sizes' => '192x192',
+                'type' => 'image/png',
+                'purpose' => 'maskable',
+            ],
+            [
+                'src' => '/icons/icon-512x512.png',
+                'sizes' => '512x512',
+                'type' => 'image/png',
+                'purpose' => 'any',
+            ],
+            [
+                'src' => '/icons/icon-512x512.png',
+                'sizes' => '512x512',
+                'type' => 'image/png',
+                'purpose' => 'maskable',
+            ],
+        ],
+    ], 200, ['Content-Type' => 'application/manifest+json; charset=utf-8']);
+});
 
 Route::get('/pos', fn (Request $r) => $renderShell($r, 'pos'));
 Route::get('/riwayat', fn (Request $r) => $renderShell($r, 'history'));

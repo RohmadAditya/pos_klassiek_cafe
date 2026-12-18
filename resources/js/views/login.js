@@ -54,6 +54,12 @@ export function renderLoginView(onSuccess) {
           </div>
         </form>
       </div>
+      <p class="mt-4 text-center text-[11px] text-[#6E5849]">
+        Developed by
+        <a href="https://rohmadaditya.my.id" target="_blank" rel="noopener noreferrer" class="font-semibold text-[#3E2415] hover:text-[#B87A3D] underline decoration-[#B87A3D]/50 underline-offset-2 transition-colors">
+          rohmadaditya.my.id
+        </a>
+      </p>
     </div>
   `;
 
