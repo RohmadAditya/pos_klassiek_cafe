@@ -4,7 +4,7 @@ import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
-import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah } from '../utils/format.js';
+import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah, renderUnitOptions } from '../utils/format.js';
 
 let movementTypeFilter = 'all';
 
@@ -205,7 +205,7 @@ function openRawMaterialEditModal(item, onDone) {
     <form id="whRawEditForm" class="p-6 space-y-3 text-xs">
       <div class="grid grid-cols-2 gap-3">
         <div><label class="block font-bold mb-1">Kode *</label><input name="code" required value="${escapeHtml(item.code)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Satuan *</label><input name="unit" required value="${escapeHtml(item.unit)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+        <div><label class="block font-bold mb-1">Satuan *</label><select name="unit" required class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${renderUnitOptions(item.unit)}</select></div>
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item.name)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
       <div class="grid grid-cols-2 gap-3">

@@ -100,6 +100,58 @@ export function productFallbackSvg(name = 'KL', color = '#B87A3D') {
   return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
 }
 
+export const RAW_MATERIAL_UNITS = [
+  { value: 'gram', label: 'gram (gr)' },
+  { value: 'kg', label: 'kg (kilogram)' },
+  { value: 'ons', label: 'ons' },
+  { value: 'mg', label: 'mg (miligram)' },
+  { value: 'ml', label: 'ml (mililiter)' },
+  { value: 'liter', label: 'liter (L)' },
+  { value: 'cc', label: 'cc' },
+  { value: 'galon', label: 'galon' },
+  { value: 'pcs', label: 'pcs' },
+  { value: 'unit', label: 'unit' },
+  { value: 'buah', label: 'buah' },
+  { value: 'butir', label: 'butir' },
+  { value: 'biji', label: 'biji' },
+  { value: 'pack', label: 'pack' },
+  { value: 'pouch', label: 'pouch' },
+  { value: 'sachet', label: 'sachet' },
+  { value: 'bungkus', label: 'bungkus' },
+  { value: 'box', label: 'box' },
+  { value: 'dus', label: 'dus' },
+  { value: 'karton', label: 'karton' },
+  { value: 'botol', label: 'botol' },
+  { value: 'kaleng', label: 'kaleng' },
+  { value: 'jar', label: 'jar' },
+  { value: 'toples', label: 'toples' },
+  { value: 'cup', label: 'cup' },
+  { value: 'gelas', label: 'gelas' },
+  { value: 'tabung', label: 'tabung' },
+  { value: 'tray', label: 'tray' },
+  { value: 'ikat', label: 'ikat' },
+  { value: 'lembar', label: 'lembar' },
+  { value: 'roll', label: 'roll' },
+  { value: 'lusin', label: 'lusin' },
+  { value: 'porsi', label: 'porsi' },
+  { value: 'shot', label: 'shot' },
+];
+
+export function renderUnitOptions(selected = 'gram') {
+  const current = String(selected || 'gram').trim();
+  const exists = RAW_MATERIAL_UNITS.some((u) => u.value.toLowerCase() === current.toLowerCase());
+  const list = exists || !current
+    ? RAW_MATERIAL_UNITS
+    : [{ value: current, label: current }, ...RAW_MATERIAL_UNITS];
+
+  return list
+    .map((u) => {
+      const isSelected = u.value.toLowerCase() === current.toLowerCase();
+      return `<option value="${escapeHtml(u.value)}" ${isSelected ? 'selected' : ''}>${escapeHtml(u.label)}</option>`;
+    })
+    .join('');
+}
+
 export function downloadCsv(filename, rows) {
   const csv = rows.map((row) =>
     row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')
