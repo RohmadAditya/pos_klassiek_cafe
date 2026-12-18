@@ -14,7 +14,7 @@
 
   @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="h-screen w-screen overflow-hidden bg-[#FAF6F0] text-[#3E2415] antialiased selection:bg-[#B87A3D]/20" data-initial-view="{{ $initialView ?? '' }}">
+<body class="h-dvh w-screen overflow-hidden bg-[#FAF6F0] text-[#3E2415] antialiased selection:bg-[#B87A3D]/20" data-initial-view="{{ $initialView ?? '' }}">
 
   <!-- Mobile Sidebar Backdrop -->
   <div id="mobileSidebarBackdrop" onclick="window.KlassiekApp?.toggleMobileSidebar(false)" class="fixed inset-0 bg-[#2A170D]/50 backdrop-blur-[2px] z-40 hidden lg:hidden transition-opacity"></div>
@@ -23,7 +23,7 @@
   <div id="loginViewRoot" class="fixed inset-0 z-[60] hidden overflow-y-auto bg-[#FAF6F0]"></div>
 
   <!-- MAIN APPLICATION SHELL (commerce-intelligence floating architecture) -->
-  <div id="appShellRoot" class="hidden flex h-screen w-full overflow-hidden p-0 lg:p-3 gap-0 lg:gap-3">
+  <div id="appShellRoot" class="hidden flex h-dvh w-full overflow-hidden p-0 lg:p-3 gap-0 lg:gap-3">
 
     <!-- ==================== LEFT SIDEBAR (Espresso #3E2415 + Brass #B87A3D) ==================== -->
     <aside id="appSidebar" class="fixed lg:static inset-y-0 left-0 z-50 w-[256px] shrink-0 bg-[#3E2415] text-[#FAF6F0] lg:rounded-2xl border-r lg:border border-[#2A170D] shadow-float flex flex-col h-full transform -translate-x-full lg:translate-x-0 transition-all duration-300 ease-out">
@@ -156,7 +156,7 @@
       </header>
 
       <!-- Scrollable Main Workspace Container -->
-      <main id="mainContent" class="flex-1 overflow-y-auto px-4 lg:px-1 pt-4 pb-8 space-y-5">
+      <main id="mainContent" class="flex-1 overflow-y-auto px-4 lg:px-1 pt-4 pb-24 lg:pb-8 space-y-5">
         <!-- Views rendered dynamically -->
       </main>
     </div>

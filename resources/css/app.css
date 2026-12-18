@@ -325,6 +325,39 @@ table.dataTable td.dt-empty {
   font-size: 12px;
   text-align: center;
 }
+div.dt-container .dt-paging,
+div.dt-container .dt-paging nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  div.dt-container div.dt-layout-row {
+    padding: 0.75rem 1rem;
+    gap: 0.625rem;
+  }
+  div.dt-container div.dt-layout-row:last-child {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding-bottom: 1rem;
+  }
+  div.dt-container .dt-paging,
+  div.dt-container .dt-paging nav {
+    justify-content: center;
+  }
+  div.dt-container .dt-search {
+    width: 100%;
+  }
+  div.dt-container .dt-search .dt-input {
+    min-width: 0;
+    width: 100%;
+    margin-left: 0;
+    margin-top: 0.25rem;
+  }
+}
 
 /* =============================================================
    Select2 — Warm Espresso / Latte Theme Overrides
