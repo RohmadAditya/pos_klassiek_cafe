@@ -59,6 +59,7 @@ import {
   Ban,
   Copy,
   Banknote,
+  FlaskConical,
 } from 'lucide';
 
 const LUCIDE_ICONS = {
@@ -121,6 +122,7 @@ const LUCIDE_ICONS = {
   Store,
   Ban,
   Copy,
+  FlaskConical,
 };
 
 export const store = {
