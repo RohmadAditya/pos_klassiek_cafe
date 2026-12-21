@@ -84,7 +84,34 @@ function normalizeTargetView(target) {
   return target;
 }
 
-function navigateTo(target) {
+const VIEW_PATHS = {
+  dashboard: '/dashboard',
+  pos: '/pos',
+  history: '/riwayat',
+  shift: '/shift',
+  'purchases-stock-in': '/gudang/stock-in',
+  'purchases-non-stock': '/operasional-non-stock',
+  warehouse: '/gudang',
+  'warehouse-stock-out': '/gudang/stock-out',
+  'warehouse-opname': '/gudang/opname',
+  'warehouse-movements': '/gudang/mutasi',
+  cashbank: '/kas-bank',
+  'cashbank-transfers': '/kas-bank/mutasi',
+  'cashbank-non-cashier': '/kas-bank/non-kasir',
+  'master-categories': '/master/categories',
+  'master-products': '/master/products',
+  'master-raw-materials': '/master/raw-materials',
+  'master-promos': '/master/promos',
+  'master-suppliers': '/master/suppliers',
+  'master-payment-methods': '/master/payment-methods',
+  'master-addons': '/master/addons',
+  reports: '/laporan',
+  users: '/pengguna',
+  settings: '/pengaturan',
+  'activity-log': '/activity-log',
+};
+
+function navigateTo(target, { updateUrl = true, replace = false } = {}) {
   if (!store.user) {
     showLoginScreen();
     return;
@@ -98,6 +125,13 @@ function navigateTo(target) {
   }
 
   store.activeView = view;
+  document.body.dataset.initialView = view;
+
+  if (updateUrl && VIEW_PATHS[view] && window.location.pathname !== VIEW_PATHS[view]) {
+    const method = replace ? 'replaceState' : 'pushState';
+    window.history[method]({ view }, '', VIEW_PATHS[view]);
+  }
+
   toggleMobileSidebar(false);
   closeAllDropdowns();
   renderSidebar();
@@ -351,5 +385,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   const startView = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
     ? initialAttr
     : defaultViewForUser(store.user);
-  navigateTo(startView);
+  navigateTo(startView, { replace: true });
+
+  window.addEventListener('popstate', (e) => {
+    if (!store.user) return;
+    const stateView = e.state?.view;
+    if (stateView) {
+      navigateTo(stateView, { updateUrl: false });
+      return;
+    }
+    const matchedEntry = Object.entries(VIEW_PATHS).find(([, path]) => path === window.location.pathname);
+    navigateTo(matchedEntry ? matchedEntry[0] : defaultViewForUser(store.user), { updateUrl: false });
+  });
 });
