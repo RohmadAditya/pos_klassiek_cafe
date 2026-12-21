@@ -103,8 +103,11 @@ export function initDataTables(root = document, defaultOptions = {}) {
       columnDefs.push({ orderable: false, targets: nonOrderableTargets });
     }
 
+    const isMobile = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+
     const dt = new DataTable(table, {
       paging,
+      pagingType: isMobile ? 'simple_numbers' : 'full_numbers',
       searching,
       info,
       pageLength,

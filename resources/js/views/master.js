@@ -83,17 +83,17 @@ export async function renderMasterSectionView(container, section = 'products') {
 
       body.innerHTML = `
         <div class="overflow-x-auto">
-          <table id="masterProductsTable" class="w-full text-left border-collapse min-w-[760px]">
+          <table id="masterProductsTable" class="w-full text-left border-collapse ${showHpp ? 'min-w-[980px]' : 'min-w-[780px]'}">
             <thead>
-              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-                <th class="py-3 pl-5 pr-3">Produk</th>
-                <th class="py-3 px-3">SKU</th>
-                <th class="py-3 px-3">Kategori</th>
-                ${showHpp ? '<th class="py-3 px-3 text-right">Harga HPP</th>' : ''}
-                <th class="py-3 px-3 text-right">Harga Jual</th>
-                ${showHpp ? '<th class="py-3 px-3 text-right">Margin Kotor</th>' : ''}
-                <th class="py-3 px-3">Status</th>
-                <th class="py-3 pl-3 pr-5 text-right">Action</th>
+              <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase tracking-wide">
+                <th class="py-3.5 pl-5 pr-4 min-w-[240px]">Produk</th>
+                <th class="py-3.5 px-4 whitespace-nowrap">SKU</th>
+                <th class="py-3.5 px-4 whitespace-nowrap">Kategori</th>
+                ${showHpp ? '<th class="py-3.5 px-4 text-right whitespace-nowrap">Harga HPP</th>' : ''}
+                <th class="py-3.5 px-4 text-right whitespace-nowrap">Harga Jual</th>
+                ${showHpp ? '<th class="py-3.5 px-4 text-right whitespace-nowrap">Margin Kotor</th>' : ''}
+                <th class="py-3.5 px-4 text-center whitespace-nowrap">Status</th>
+                <th class="py-3.5 pl-4 pr-5 text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
@@ -101,57 +101,62 @@ export async function renderMasterSectionView(container, section = 'products') {
                 .map((p) => {
                   const thumb = p.image_url ? (store.imageDataUrlMap[p.image_url] || p.image_url) : productFallbackSvg(p.name);
                   return `
-                  <tr class="hover:bg-[#FAF6F0]/80">
-                    <td class="py-3 pl-5 pr-3">
+                  <tr class="hover:bg-[#FAF6F0]/80 transition-colors">
+                    <td class="py-3.5 pl-5 pr-4 min-w-[240px]">
                       <div class="flex items-center gap-3">
-                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name)}" class="w-10 h-10 rounded-xl object-cover border border-[#E5DACB]" />
-                        <div>
-                          <p class="font-bold text-[#3E2415]">${escapeHtml(p.name)}</p>
-                          <p class="text-[10.5px] text-[#6E5849]">${p.image_size_kb ? `Foto ${p.image_size_kb} KB` : 'SVG Default'} · ${p.has_variants ? 'Varian Aktif' : 'Tanpa Varian'}</p>
+                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(p.name)}" class="w-10 h-10 rounded-xl object-cover border border-[#E5DACB] shrink-0" />
+                        <div class="min-w-0">
+                          <p class="font-bold text-[#3E2415] leading-snug">${escapeHtml(p.name)}</p>
+                          <p class="text-[10.5px] text-[#6E5849] mt-0.5 whitespace-nowrap">${p.image_size_kb ? `Foto ${p.image_size_kb} KB` : 'SVG Default'} · ${p.has_variants ? 'Varian Aktif' : 'Tanpa Varian'}</p>
                         </div>
                       </div>
                     </td>
-                    <td class="py-3 px-3 font-finance text-[#6E5849]">${escapeHtml(p.sku)}</td>
-                    <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
-                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(p.hpp_price) || 0}">
-                      <div>${formatRupiah(p.hpp_price)}</div>
-                      <div class="mt-0.5">
+                    <td class="py-3.5 px-4 font-finance text-[#6E5849] whitespace-nowrap">${escapeHtml(p.sku)}</td>
+                    <td class="py-3.5 px-4 whitespace-nowrap"><span class="inline-block px-2.5 py-1 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
+                    ${showHpp ? `<td class="py-3.5 px-4 text-right font-finance text-[#6E5849] whitespace-nowrap" data-order="${Number(p.hpp_price) || 0}">
+                      <div class="font-semibold text-[#3E2415]/85">${formatRupiah(p.hpp_price)}</div>
+                      <div class="mt-1">
                         ${
                           p.has_recipe
-                            ? `<span class="inline-block px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${p.recipe_count} bhn</span>`
-                            : `<span class="inline-block px-1.5 py-0.5 rounded bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
+                            ? `<span class="inline-block px-1.5 py-0.5 rounded-md bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${p.recipe_count} bhn</span>`
+                            : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
                         }
                       </div>
                     </td>` : ''}
-                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(p.price) || 0}">${formatRupiah(p.price)}</td>
+                    <td class="py-3.5 px-4 text-right font-finance font-bold text-[#3E2415] whitespace-nowrap" data-order="${Number(p.price) || 0}">${formatRupiah(p.price)}</td>
                     ${
                       showHpp
-                        ? `<td class="py-3 px-3 text-right font-finance font-bold text-[#15803D]" data-order="${Number(p.gross_margin) || 0}">${formatRupiah(p.gross_margin)} <span class="text-[10.5px]">(${p.gross_margin_pct}%)</span></td>`
+                        ? `<td class="py-3.5 px-4 text-right font-finance whitespace-nowrap" data-order="${Number(p.gross_margin) || 0}">
+                            <div class="font-bold text-[#15803D]">${formatRupiah(p.gross_margin)}</div>
+                            <div class="text-[10.5px] font-semibold text-[#15803D]/80 mt-0.5">${p.gross_margin_pct}%</div>
+                          </td>`
                         : ''
                     }
-                    <td class="py-3 px-3">
-                      <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_available ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">
+                    <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                      <span class="inline-block px-2.5 py-1 rounded-lg text-[11px] font-bold ${p.is_available ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">
                         ${p.is_available ? 'Tersedia' : 'Habis'}
                       </span>
                     </td>
-                    <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                      ${
-                        isOwnerOrSuper
-                          ? `<button data-recipe-prod="${p.id}" title="Atur Resep & HPP" class="m-recipe-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors">
-                               <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep
-                             </button>`
-                          : ''
-                      }
-                      <button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                      </button>
-                      ${
-                        isOwnerOrSuper
-                          ? `<button data-del-prod="${p.id}" title="Hapus Produk" class="m-del-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
-                               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
-                             </button>`
-                          : ''
-                      }
+                    <td class="py-3.5 pl-4 pr-5 text-right whitespace-nowrap">
+                      <div class="inline-flex items-center justify-end gap-1.5">
+                        ${
+                          isOwnerOrSuper
+                            ? `<button data-recipe-prod="${p.id}" title="Atur Resep & HPP" class="m-recipe-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors">
+                                 <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep
+                               </button>`
+                            : ''
+                        }
+                        <button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold transition-colors">
+                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                        </button>
+                        ${
+                          isOwnerOrSuper
+                            ? `<button data-del-prod="${p.id}" title="Hapus Produk" class="m-del-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                               </button>`
+                            : ''
+                        }
+                      </div>
                     </td>
                   </tr>`;
                 })
@@ -980,7 +985,7 @@ async function openRecipeModal(ownerType, item, onDone) {
       <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl hover:bg-white/60"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
 
-    <form id="mRecipeForm" class="p-6 space-y-4 text-xs">
+    <form id="mRecipeForm" class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
       <!-- Real-time HPP & Margin Preview -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB]">

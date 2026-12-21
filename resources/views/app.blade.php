@@ -65,35 +65,35 @@
     <div class="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
 
       <!-- Sticky Topbar Header -->
-      <header id="appTopbar" class="sticky top-0 z-30 bg-white lg:rounded-2xl border-b lg:border border-[#E5DACB] shadow-card px-4 lg:px-5 h-[62px] flex items-center justify-between gap-3 shrink-0">
+      <header id="appTopbar" class="sticky top-0 z-30 bg-white lg:rounded-2xl border-b lg:border border-[#E5DACB] shadow-card px-3 sm:px-4 lg:px-5 h-[58px] lg:h-[62px] flex items-center justify-between gap-2 sm:gap-3 shrink-0">
 
         <!-- Left: Mobile Menu + Global Search -->
-        <div class="flex items-center gap-3 flex-1 max-w-md min-w-0">
-          <button onclick="window.KlassiekApp?.toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-xl text-[#3E2415] hover:bg-[#F3ECE1] transition-colors" aria-label="Buka menu">
+        <div class="flex items-center gap-2 sm:gap-3 flex-1 max-w-md min-w-0">
+          <button onclick="window.KlassiekApp?.toggleMobileSidebar(true)" class="lg:hidden p-2 -ml-1 rounded-xl text-[#3E2415] hover:bg-[#F3ECE1] transition-colors shrink-0" aria-label="Buka menu">
             <i data-lucide="menu" class="w-5 h-5"></i>
           </button>
 
           <div class="relative flex-1 min-w-0">
-            <i data-lucide="search" class="w-4 h-4 text-[#6E5849] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <i data-lucide="search" class="w-4 h-4 text-[#6E5849] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             <input
               id="globalSearchInput"
               type="text"
               autocomplete="off"
-              placeholder="Cari menu, invoice, atau bahan baku..."
-              class="w-full bg-[#F3ECE1]/65 hover:bg-[#F3ECE1] focus:bg-white border border-transparent focus:border-[#B87A3D] focus:ring-4 focus:ring-[#B87A3D]/15 rounded-xl pl-10 pr-16 py-2 text-[13px] text-[#3E2415] placeholder:text-[#6E5849]/75 outline-none transition-all"
+              placeholder="Cari menu, invoice, bahan..."
+              class="w-full bg-[#F3ECE1]/65 hover:bg-[#F3ECE1] focus:bg-white border border-transparent focus:border-[#B87A3D] focus:ring-4 focus:ring-[#B87A3D]/15 rounded-xl pl-9 pr-3 sm:pr-16 py-2 text-[12.5px] sm:text-[13px] text-[#3E2415] placeholder:text-[#6E5849]/75 outline-none transition-all"
             />
             <div class="hidden sm:flex items-center gap-0.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
               <kbd class="px-1.5 py-0.5 text-[10px] font-semibold text-[#6E5849] bg-white border border-[#E5DACB] rounded">⌘</kbd>
               <kbd class="px-1.5 py-0.5 text-[10px] font-semibold text-[#6E5849] bg-white border border-[#E5DACB] rounded">K</kbd>
             </div>
-            <div id="globalSearchDropdown" class="hidden absolute left-0 right-0 top-[calc(100%+8px)] bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden max-h-[380px] overflow-y-auto"></div>
+            <div id="globalSearchDropdown" class="hidden fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-[64px] sm:top-[calc(100%+8px)] bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden max-h-[380px] overflow-y-auto"></div>
           </div>
         </div>
 
         <!-- Right: Connection Status + Queue, Printer Status, Alerts, User Profile -->
-        <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <!-- Connection Status & Offline Queue Badge -->
-          <button id="pwaSyncBadgeBtn" onclick="window.KlassiekApp?.triggerManualSync()" data-tooltip="Status Koneksi & Sinkronisasi PWA" data-tooltip-pos="bottom" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-all">
+          <button id="pwaSyncBadgeBtn" onclick="window.KlassiekApp?.triggerManualSync()" data-tooltip="Status Koneksi & Sinkronisasi PWA" data-tooltip-pos="bottom" class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-all">
             <span id="pwaStatusDot" class="w-2 h-2 rounded-full"></span>
             <span id="pwaStatusLabel" class="hidden md:inline">Online (Tersinkron)</span>
             <span id="pwaQueueCountBadge" class="hidden px-1.5 py-0.2 rounded-full bg-[#B87A3D] text-white text-[10px] font-bold font-finance">0</span>
@@ -111,7 +111,7 @@
               <i data-lucide="bell" class="w-[18px] h-[18px]"></i>
               <span id="notifDot" class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-[#B87A3D] ring-2 ring-white"></span>
             </button>
-            <div id="notifDropdown" class="dropdown-panel hidden absolute right-0 top-[calc(100%+10px)] w-80 sm:w-96 bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden">
+            <div id="notifDropdown" class="dropdown-panel hidden fixed sm:absolute right-3 left-3 sm:left-auto sm:right-0 top-[64px] sm:top-[calc(100%+10px)] sm:w-96 bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden">
               <div class="px-4 py-3 bg-[#F3ECE1]/70 border-b border-[#E5DACB] flex items-center justify-between">
                 <span class="font-bold text-sm text-[#3E2415]">Notifikasi Operasional</span>
                 <span id="notifCountBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#B87A3D] border border-[#E5DACB]">0</span>
@@ -121,8 +121,8 @@
           </div>
 
           <!-- User Profile Dropdown -->
-          <div class="relative pl-1">
-            <button id="profileToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('profileDropdown')" class="flex items-center gap-2 rounded-xl px-2 py-1 hover:bg-[#F3ECE1] transition-colors focus:outline-none">
+          <div class="relative pl-0.5 sm:pl-1">
+            <button id="profileToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('profileDropdown')" class="flex items-center gap-2 rounded-xl px-1 sm:px-2 py-1 hover:bg-[#F3ECE1] transition-colors focus:outline-none">
               <div id="headerAvatarCircle" class="w-8 h-8 rounded-full bg-[#3E2415] text-[#FAF6F0] font-bold text-xs flex items-center justify-center border border-[#B87A3D]">KL</div>
               <div class="hidden md:block text-left leading-tight">
                 <p id="headerUserName" class="text-xs font-bold text-[#3E2415] truncate max-w-[120px]">Pengguna</p>
@@ -131,7 +131,7 @@
               <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#6E5849] hidden md:block"></i>
             </button>
 
-            <div id="profileDropdown" class="dropdown-panel hidden absolute right-0 top-[calc(100%+10px)] w-60 bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden">
+            <div id="profileDropdown" class="dropdown-panel hidden absolute right-0 top-[calc(100%+10px)] w-60 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden">
               <div class="px-4 py-3 bg-[#F3ECE1]/60 border-b border-[#E5DACB]">
                 <p id="dropdownUserName" class="font-bold text-sm text-[#3E2415]">Pengguna</p>
                 <p id="dropdownUserEmail" class="text-xs text-[#6E5849]">email@klassiek.id</p>
@@ -156,11 +156,11 @@
       </header>
 
       <!-- Scrollable Main Workspace Container -->
-      <main id="mainContent" class="flex-1 overflow-y-auto px-4 lg:px-1 pt-4 pb-20 lg:pb-6 space-y-5">
+      <main id="mainContent" class="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-4 lg:px-1 pt-3.5 sm:pt-4 pb-24 lg:pb-6 space-y-4 sm:space-y-5">
         <!-- Views rendered dynamically -->
       </main>
 
-      <footer class="shrink-0 px-4 lg:px-1 py-1.5 border-t border-[#E5DACB]/70 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#6E5849] print:hidden">
+      <footer class="shrink-0 px-3 sm:px-4 lg:px-1 py-1.5 border-t border-[#E5DACB]/70 flex flex-wrap items-center justify-between gap-1 text-[10.5px] sm:text-[11px] text-[#6E5849] print:hidden">
         <span>&copy; {{ date('Y') }} Klassiek POS</span>
         <span>
           Developed by
@@ -173,9 +173,9 @@
   </div>
 
   <!-- UNIVERSAL MODAL CONTAINER -->
-  <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+  <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center p-2.5 sm:p-4">
     <div onclick="window.KlassiekApp?.closeModal()" class="absolute inset-0 bg-[#2A170D]/55 backdrop-blur-[2px]"></div>
-    <div id="modalDialog" class="relative w-full max-w-lg bg-white rounded-2xl border border-[#E5DACB] shadow-float overflow-hidden animate-modal max-h-[90vh] flex flex-col"></div>
+    <div id="modalDialog" class="relative w-full max-w-lg bg-white rounded-2xl border border-[#E5DACB] shadow-float overflow-hidden animate-modal max-h-[92dvh] sm:max-h-[90vh] flex flex-col"></div>
   </div>
 
   <!-- SLIDE-OVER DETAIL DRAWER -->
@@ -185,7 +185,7 @@
   </div>
 
   <!-- TOAST NOTIFICATION STACK -->
-  <div id="toastStack" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2.5 pointer-events-none max-w-sm w-[calc(100vw-2.5rem)]"></div>
+  <div id="toastStack" class="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-[70] flex flex-col gap-2.5 pointer-events-none sm:max-w-sm sm:w-full"></div>
 
   <!-- HIDDEN 58MM PRINT TARGET (For Browser Print Fallback @media print) -->
   <div id="thermalPrintRoot" class="hidden"></div>
