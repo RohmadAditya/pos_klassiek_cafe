@@ -8,7 +8,7 @@ export function renderLoginView(onSuccess) {
   if (!root) return;
 
   root.innerHTML = `
-    <div class="min-h-screen flex items-center justify-center p-4 bg-[#FAF6F0]">
+    <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-[#FAF6F0]">
       <div class="w-full max-w-md bg-white rounded-3xl border border-[#E5DACB] shadow-float overflow-hidden animate-fade-up">
         <!-- Header Espresso Banner -->
         <div class="bg-[#3E2415] px-7 py-7 text-center relative overflow-hidden">
