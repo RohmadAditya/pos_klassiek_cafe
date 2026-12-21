@@ -109,10 +109,14 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::post('/products', [MasterController::class, 'productsStore']);
             Route::delete('/products/{product}', [MasterController::class, 'productsDestroy']);
+            Route::get('/products/{product}/recipe', [MasterController::class, 'productRecipeShow']);
+            Route::put('/products/{product}/recipe', [MasterController::class, 'productRecipeSave']);
 
             Route::post('/addons', [MasterController::class, 'addonsStore']);
             Route::put('/addons/{addon}', [MasterController::class, 'addonsUpdate']);
             Route::delete('/addons/{addon}', [MasterController::class, 'addonsDestroy']);
+            Route::get('/addons/{addon}/recipe', [MasterController::class, 'addonRecipeShow']);
+            Route::put('/addons/{addon}/recipe', [MasterController::class, 'addonRecipeSave']);
 
             Route::post('/suppliers', [MasterController::class, 'suppliersStore']);
             Route::put('/suppliers/{supplier}', [MasterController::class, 'suppliersUpdate']);

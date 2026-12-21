@@ -736,6 +736,9 @@ export async function renderWarehouseOpnameView(container) {
 
 // 4. KARTU MUTASI GUDANG
 function getMovementTargetView(mv) {
+  if (mv.reference_type === 'sale' || mv.reference_type === 'sale_void') {
+    return { view: 'history', label: 'Lihat Riwayat POS' };
+  }
   if (mv.reference_type === 'purchase' || mv.reference_type === 'purchase_void' || mv.type === 'stock_in') {
     return { view: 'purchases-stock-in', label: 'Lihat Stock In' };
   }
@@ -746,6 +749,22 @@ function getMovementTargetView(mv) {
     return { view: 'warehouse-stock-out', label: 'Lihat Stock Out' };
   }
   return { view: 'warehouse', label: 'Lihat Gudang' };
+}
+
+function getMovementBadge(mv) {
+  if (mv.reference_type === 'sale') {
+    return { cls: 'bg-[#E0E7FF] text-[#3730A3]', text: 'OTOMATIS POS' };
+  }
+  if (mv.reference_type === 'sale_void') {
+    return { cls: 'bg-[#DCFCE7] text-[#15803D]', text: 'BATAL POS (VOID)' };
+  }
+  if (mv.type === 'stock_in') {
+    return { cls: 'bg-[#DCFCE7] text-[#15803D]', text: 'STOCK IN' };
+  }
+  if (mv.type === 'stock_out') {
+    return { cls: 'bg-[#FEF3C7] text-[#B45309]', text: 'STOCK OUT' };
+  }
+  return { cls: 'bg-[#F3ECE1] text-[#3E2415]', text: String(mv.type || '').toUpperCase().replace('_', ' ') };
 }
 
 export async function renderWarehouseMovementsView(container) {
@@ -759,13 +778,13 @@ export async function renderWarehouseMovementsView(container) {
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Kartu Mutasi Gudang</h1>
-        <p class="text-xs text-[#6E5849]">Histori lengkap seluruh pergerakan bahan baku (Stock In pembelian, Stock Out pemakaian, dan penyesuaian Opname).</p>
+        <p class="text-xs text-[#6E5849]">Histori lengkap seluruh pergerakan bahan baku (Stock In pembelian, pemotongan otomatis POS, Stock Out manual, Void, dan penyesuaian Opname).</p>
       </div>
       <div class="w-52">
         <select id="whMoveTypeFilter" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
           <option value="all" ${movementTypeFilter === 'all' ? 'selected' : ''}>Semua Tipe Mutasi</option>
-          <option value="stock_in" ${movementTypeFilter === 'stock_in' ? 'selected' : ''}>Stock In (Pembelian)</option>
-          <option value="stock_out" ${movementTypeFilter === 'stock_out' ? 'selected' : ''}>Stock Out (Pemakaian/Void)</option>
+          <option value="stock_in" ${movementTypeFilter === 'stock_in' ? 'selected' : ''}>Stock In (Pembelian/Void)</option>
+          <option value="stock_out" ${movementTypeFilter === 'stock_out' ? 'selected' : ''}>Stock Out (POS/Manual)</option>
           <option value="stock_opname" ${movementTypeFilter === 'stock_opname' ? 'selected' : ''}>Stok Opname</option>
         </select>
       </div>
@@ -791,18 +810,13 @@ export async function renderWarehouseMovementsView(container) {
             ${moves
               .map((mv) => {
                 const target = getMovementTargetView(mv);
+                const badge = getMovementBadge(mv);
                 return `
                 <tr class="hover:bg-[#FAF6F0]/80">
                   <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(mv.created_at) || 0}">${escapeHtml(formatDateTime(mv.created_at))}</td>
                   <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
                   <td class="py-3 px-3">
-                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
-                      mv.type === 'stock_in'
-                        ? 'bg-[#DCFCE7] text-[#15803D]'
-                        : mv.type === 'stock_out'
-                          ? 'bg-[#FEF3C7] text-[#B45309]'
-                          : 'bg-[#F3ECE1] text-[#3E2415]'
-                    }">${mv.type.toUpperCase().replace('_', ' ')}</span>
+                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap ${badge.cls}">${badge.text}</span>
                   </td>
                   <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(mv.qty) || 0}">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
                   <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(mv.stock_before) || 0}">${mv.stock_before}</td>

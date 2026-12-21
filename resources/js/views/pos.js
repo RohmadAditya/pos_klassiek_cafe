@@ -647,6 +647,11 @@ async function submitCheckout(container, includeKitchen) {
           await idbSet('active_shift', store.activeShift);
           await idbSet('drawer_balance', store.drawerBalance);
           showToast(`Transaksi ${savedSale.invoice_no} berhasil disimpan.`, 'success');
+          if (Array.isArray(resp.stock_warnings) && resp.stock_warnings.length > 0) {
+            const firstMsgs = resp.stock_warnings.slice(0, 3).map((w) => w.message).join(' ');
+            const extra = resp.stock_warnings.length > 3 ? ` (+${resp.stock_warnings.length - 3} bahan lainnya)` : '';
+            showToast(`Peringatan Stok: ${firstMsgs}${extra}`, 'warning');
+          }
         } catch (err) {
           if (!err.isNetwork) {
             showToast(err.message, 'error');

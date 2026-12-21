@@ -20,6 +20,11 @@ class RawMaterial extends Model
         return $this->hasMany(WarehouseMovement::class);
     }
 
+    public function recipeItems(): HasMany
+    {
+        return $this->hasMany(RecipeItem::class);
+    }
+
     public function stockStatus(): string
     {
         if ($this->current_stock <= 0) {

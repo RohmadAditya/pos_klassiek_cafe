@@ -12,6 +12,7 @@ class SaleItem extends Model
         'product_id',
         'product_name',
         'variants_json',
+        'consumed_materials_json',
         'qty',
         'unit_hpp_price',
         'unit_price',
@@ -20,6 +21,7 @@ class SaleItem extends Model
 
     protected $casts = [
         'variants_json' => 'array',
+        'consumed_materials_json' => 'array',
         'qty' => 'integer',
         'unit_hpp_price' => 'float',
         'unit_price' => 'float',

@@ -79,10 +79,12 @@ class SaleController extends Controller
         ]);
 
         $sale = $pos->createSale($request->user(), $validated);
+        $warnings = $sale->getAttribute('stock_warnings') ?? [];
 
         return response()->json([
             'message' => "Transaksi {$sale->invoice_no} berhasil disimpan.",
             'sale' => self::formatSale($sale, $request->user()->canSeeHpp()),
+            'stock_warnings' => $warnings,
         ], 201);
     }
 
@@ -115,6 +117,7 @@ class SaleController extends Controller
                         'id' => $queueId,
                         'status' => 'synced',
                         'sale' => self::formatSale($sale, $canSeeHpp),
+                        'stock_warnings' => $sale->getAttribute('stock_warnings') ?? [],
                     ];
                 } elseif ($action === 'close_shift') {
                     $shift = ! empty($payload['shift_id'])
@@ -133,7 +136,8 @@ class SaleController extends Controller
                         : Sale::where('client_uuid', $payload['sale_client_uuid'] ?? '')->first();
 
                     if ($sale && $sale->status !== 'void') {
-                        $pos->voidSale($sale, $user, (string) ($payload['pin'] ?? ''), (string) ($payload['reason'] ?? 'Void offline'));
+                        $restoreStock = array_key_exists('restore_stock', $payload) ? (bool) $payload['restore_stock'] : true;
+                        $pos->voidSale($sale, $user, (string) ($payload['pin'] ?? ''), (string) ($payload['reason'] ?? 'Void offline'), $restoreStock);
                     }
                     $results[] = ['id' => $queueId, 'status' => 'synced'];
                 } elseif ($action === 'stock_out') {
@@ -160,12 +164,14 @@ class SaleController extends Controller
         $validated = $request->validate([
             'pin' => ['required', 'string', 'min:4', 'max:6'],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'restore_stock' => ['nullable', 'boolean'],
         ]);
 
-        $voided = $pos->voidSale($sale, $request->user(), $validated['pin'], $validated['reason']);
+        $restoreStock = array_key_exists('restore_stock', $validated) ? (bool) $validated['restore_stock'] : true;
+        $voided = $pos->voidSale($sale, $request->user(), $validated['pin'], $validated['reason'], $restoreStock);
 
         return response()->json([
-            'message' => "Transaksi {$voided->invoice_no} berhasil di-VOID.",
+            'message' => "Transaksi {$voided->invoice_no} berhasil di-VOID." . ($restoreStock ? ' Stok bahan baku dikembalikan.' : ' Stok tidak dikembalikan (waste).'),
             'sale' => self::formatSale($voided, $request->user()->canSeeHpp()),
         ]);
     }
@@ -193,6 +199,7 @@ class SaleController extends Controller
 
             if ($canSeeHpp) {
                 $row['unit_hpp_price'] = (float) $item->unit_hpp_price;
+                $row['consumed_materials'] = $item->consumed_materials_json ?? [];
             }
 
             return $row;
@@ -225,6 +232,7 @@ class SaleController extends Controller
             'voided_by_name' => $sale->voidedByUser?->name,
             'void_authorized_by_name' => $sale->voidAuthorizedByUser?->name,
             'voided_at' => $sale->voided_at?->toIso8601String(),
+            'stock_restored_at' => $sale->stock_restored_at?->toIso8601String(),
             'synced_at' => $sale->synced_at?->toIso8601String(),
             'created_at' => $sale->created_at?->toIso8601String(),
             'items' => $items,

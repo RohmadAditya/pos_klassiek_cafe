@@ -120,12 +120,13 @@ class AuthController extends Controller
             'user' => $this->formatUser($user),
             'settings' => Setting::allAsMap(),
             'categories' => Category::orderBy('sort_order')->orderBy('name')->get(),
-            'products' => Product::with('category')
+            'products' => Product::with(['category', 'recipeItems.rawMaterial'])
                 ->orderBy('name')
                 ->get()
                 ->map(fn (Product $p) => $p->toSafeArray($canSeeHpp))
                 ->values(),
-            'product_addons' => ProductAddon::orderBy('name')
+            'product_addons' => ProductAddon::with('recipeItems.rawMaterial')
+                ->orderBy('name')
                 ->get()
                 ->map(fn (ProductAddon $a) => $a->toSafeArray($canSeeHpp))
                 ->values(),

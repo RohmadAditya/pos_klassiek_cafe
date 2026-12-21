@@ -14,6 +14,7 @@ use App\Models\PaymentMethod;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\ImageCompressionService;
+use App\Services\RecipeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -22,7 +23,8 @@ class MasterController extends Controller
 {
     public function __construct(
         private readonly AuditLogService $auditLog,
-        private readonly ImageCompressionService $imageCompressor
+        private readonly ImageCompressionService $imageCompressor,
+        private readonly RecipeService $recipes
     ) {}
 
     // ================= CATEGORIES =================
@@ -77,7 +79,7 @@ class MasterController extends Controller
     public function productsIndex(Request $request): JsonResponse
     {
         $canSeeHpp = $request->user()->canSeeHpp();
-        $products = Product::with('category')
+        $products = Product::with(['category', 'recipeItems.rawMaterial'])
             ->orderBy('name')
             ->get()
             ->map(fn (Product $p) => $p->toSafeArray($canSeeHpp))
@@ -227,6 +229,7 @@ class MasterController extends Controller
         if ($product->image_path && Storage::disk('public')->exists($product->image_path)) {
             Storage::disk('public')->delete($product->image_path);
         }
+        $product->recipeItems()->delete();
         $product->delete();
         return response()->json(['message' => 'Produk dihapus.']);
     }
@@ -236,7 +239,7 @@ class MasterController extends Controller
     {
         $canSeeHpp = $request->user()->canSeeHpp();
         return response()->json([
-            'addons' => ProductAddon::orderBy('name')->get()->map(fn (ProductAddon $a) => $a->toSafeArray($canSeeHpp)),
+            'addons' => ProductAddon::with('recipeItems.rawMaterial')->orderBy('name')->get()->map(fn (ProductAddon $a) => $a->toSafeArray($canSeeHpp)),
             'can_see_hpp' => $canSeeHpp,
         ]);
     }
@@ -281,8 +284,100 @@ class MasterController extends Controller
 
     public function addonsDestroy(ProductAddon $addon): JsonResponse
     {
+        $addon->recipeItems()->delete();
         $addon->delete();
         return response()->json(['message' => 'Varian & Add-On dihapus.']);
+    }
+
+    // ================= RECIPES (BOM) =================
+    public function productRecipeShow(Product $product): JsonResponse
+    {
+        return response()->json([
+            'recipe' => $this->recipes->getRecipeSummary($product),
+        ]);
+    }
+
+    public function productRecipeSave(Request $request, Product $product): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['present', 'array'],
+            'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
+            'items.*.qty' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit' => ['required', 'string', 'max:32'],
+            'items.*.variant_temperature' => ['nullable', 'in:all,hot,ice'],
+            'items.*.notes' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $oldHpp = (float) $product->hpp_price;
+        $summary = $this->recipes->saveRecipe($product, $validated['items']);
+        $product->refresh()->load(['category', 'recipeItems.rawMaterial']);
+
+        $this->auditLog->record(
+            $request->user(),
+            'update_product_recipe',
+            'product',
+            $product->id,
+            ['hpp_price' => $oldHpp],
+            [
+                'hpp_price' => (float) $product->hpp_price,
+                'recipe_count' => $summary['recipe_count'],
+                'hpp_hot' => $summary['hpp_hot'],
+                'hpp_ice' => $summary['hpp_ice'],
+            ]
+        );
+
+        return response()->json([
+            'message' => $summary['has_recipe']
+                ? "Resep {$product->name} disimpan & HPP disinkronkan."
+                : "Resep {$product->name} dikosongkan. HPP kembali ke nilai manual.",
+            'recipe' => $summary,
+            'product' => $product->toSafeArray($request->user()->canSeeHpp()),
+        ]);
+    }
+
+    public function addonRecipeShow(ProductAddon $addon): JsonResponse
+    {
+        return response()->json([
+            'recipe' => $this->recipes->getRecipeSummary($addon),
+        ]);
+    }
+
+    public function addonRecipeSave(Request $request, ProductAddon $addon): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['present', 'array'],
+            'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
+            'items.*.qty' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit' => ['required', 'string', 'max:32'],
+            'items.*.variant_temperature' => ['nullable', 'in:all,hot,ice'],
+            'items.*.notes' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $oldHpp = (float) $addon->hpp_price;
+        $summary = $this->recipes->saveRecipe($addon, $validated['items']);
+        $addon->refresh()->load('recipeItems.rawMaterial');
+
+        $this->auditLog->record(
+            $request->user(),
+            'update_addon_recipe',
+            'product_addon',
+            $addon->id,
+            ['hpp_price' => $oldHpp],
+            [
+                'hpp_price' => (float) $addon->hpp_price,
+                'recipe_count' => $summary['recipe_count'],
+                'hpp_hot' => $summary['hpp_hot'],
+                'hpp_ice' => $summary['hpp_ice'],
+            ]
+        );
+
+        return response()->json([
+            'message' => $summary['has_recipe']
+                ? "Resep add-on {$addon->name} disimpan & HPP disinkronkan."
+                : "Resep add-on {$addon->name} dikosongkan. HPP kembali ke nilai manual.",
+            'recipe' => $summary,
+            'addon' => $addon->toSafeArray($request->user()->canSeeHpp()),
+        ]);
     }
 
     // ================= RAW MATERIALS =================
@@ -335,19 +430,29 @@ class MasterController extends Controller
             'last_buy_price' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $oldPrice = (float) $rawMaterial->last_buy_price;
+        $newPrice = round((float) $validated['last_buy_price'], 2);
+
         $rawMaterial->update([
             'code' => strtoupper(trim($validated['code'])),
             'name' => $validated['name'],
             'unit' => $validated['unit'],
             'min_stock' => round((float) $validated['min_stock'], 3),
-            'last_buy_price' => round((float) $validated['last_buy_price'], 2),
+            'last_buy_price' => $newPrice,
         ]);
+
+        if (abs($oldPrice - $newPrice) >= 0.01) {
+            $this->recipes->syncHppByRawMaterial($rawMaterial);
+        }
 
         return response()->json(['message' => 'Bahan baku diperbarui.', 'raw_material' => $rawMaterial]);
     }
 
     public function rawMaterialsDestroy(RawMaterial $rawMaterial): JsonResponse
     {
+        if ($rawMaterial->recipeItems()->exists()) {
+            return response()->json(['message' => 'Bahan baku masih digunakan dalam resep produk/add-on.'], 422);
+        }
         if ($rawMaterial->movements()->exists()) {
             return response()->json(['message' => 'Bahan baku sudah memiliki riwayat mutasi gudang.'], 422);
         }

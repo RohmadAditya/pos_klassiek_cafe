@@ -176,16 +176,64 @@ class DefaultDataSeeder extends Seeder
         $addonEspresso = ProductAddon::updateOrCreate(['name' => 'Extra Espresso'], ['hpp_price' => 2500, 'sell_price' => 6000, 'is_active' => true]);
         $addonOatMilk = ProductAddon::updateOrCreate(['name' => 'Oat Milk'], ['hpp_price' => 4000, 'sell_price' => 8000, 'is_active' => true]);
         ProductAddon::updateOrCreate(['name' => 'Caramel Drizzle'], ['hpp_price' => 1500, 'sell_price' => 4000, 'is_active' => true]);
-        ProductAddon::updateOrCreate(['name' => 'Gula Aren Tambahan'], ['hpp_price' => 1200, 'sell_price' => 3500, 'is_active' => true]);
+        $addonAren = ProductAddon::updateOrCreate(['name' => 'Gula Aren Tambahan'], ['hpp_price' => 1200, 'sell_price' => 3500, 'is_active' => true]);
 
         // 8. Raw Materials
         $rawKop = RawMaterial::updateOrCreate(['code' => 'BHN-001'], ['name' => 'Biji Kopi House Blend', 'unit' => 'kg', 'current_stock' => 12.5, 'min_stock' => 3, 'last_buy_price' => 145000]);
         $rawSusu = RawMaterial::updateOrCreate(['code' => 'BHN-002'], ['name' => 'Susu UHT Full Cream', 'unit' => 'ml', 'current_stock' => 20000, 'min_stock' => 5000, 'last_buy_price' => 18]);
-        RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Oat Milk Barista', 'unit' => 'ml', 'current_stock' => 6000, 'min_stock' => 2000, 'last_buy_price' => 42]);
-        RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Gula Aren Cair Organik', 'unit' => 'ml', 'current_stock' => 4500, 'min_stock' => 1500, 'last_buy_price' => 25]);
-        RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Jahe Merah Segar', 'unit' => 'gram', 'current_stock' => 3500, 'min_stock' => 1000, 'last_buy_price' => 45]);
-        RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Bubuk Matcha Premium', 'unit' => 'gram', 'current_stock' => 600, 'min_stock' => 200, 'last_buy_price' => 650]);
-        RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Cup & Lid 12oz Klassiek', 'unit' => 'pcs', 'current_stock' => 420, 'min_stock' => 100, 'last_buy_price' => 850]);
+        $rawOat = RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Oat Milk Barista', 'unit' => 'ml', 'current_stock' => 6000, 'min_stock' => 2000, 'last_buy_price' => 42]);
+        $rawAren = RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Gula Aren Cair Organik', 'unit' => 'ml', 'current_stock' => 4500, 'min_stock' => 1500, 'last_buy_price' => 25]);
+        $rawJahe = RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Jahe Merah Segar', 'unit' => 'gram', 'current_stock' => 3500, 'min_stock' => 1000, 'last_buy_price' => 45]);
+        $rawMatcha = RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Bubuk Matcha Premium', 'unit' => 'gram', 'current_stock' => 600, 'min_stock' => 200, 'last_buy_price' => 650]);
+        $rawCup = RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Cup & Lid 12oz Klassiek', 'unit' => 'pcs', 'current_stock' => 420, 'min_stock' => 100, 'last_buy_price' => 850]);
+
+        // 8b. Default Recipes (BOM) — only seed if owner has no recipe yet so manual edits persist
+        $recipeService = app(\App\Services\RecipeService::class);
+        $productRecipes = [
+            'KLS-KOPI-01' => [
+                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusu->id, 'qty' => 150, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAren->id, 'qty' => 25, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            ],
+            'KLS-KOPI-02' => [
+                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+            'KLS-KOPI-03' => [
+                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusu->id, 'qty' => 160, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            ],
+            'KLS-KOPI-04' => [
+                ['raw_material_id' => $rawKop->id, 'qty' => 15, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            ],
+            'KLS-TRAD-01' => [
+                ['raw_material_id' => $rawJahe->id, 'qty' => 40, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAren->id, 'qty' => 25, 'unit' => 'ml', 'variant_temperature' => 'all'],
+            ],
+            'KLS-NON-01' => [
+                ['raw_material_id' => $rawMatcha->id, 'qty' => 8, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusu->id, 'qty' => 180, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            ],
+        ];
+        foreach ($productRecipes as $sku => $lines) {
+            if (isset($createdProducts[$sku]) && $createdProducts[$sku]->recipeItems()->count() === 0) {
+                $recipeService->saveRecipe($createdProducts[$sku], $lines);
+            }
+        }
+
+        $addonRecipes = [
+            [$addonEspresso, [['raw_material_id' => $rawKop->id, 'qty' => 9, 'unit' => 'gram', 'variant_temperature' => 'all']]],
+            [$addonOatMilk, [['raw_material_id' => $rawOat->id, 'qty' => 120, 'unit' => 'ml', 'variant_temperature' => 'all']]],
+            [$addonAren, [['raw_material_id' => $rawAren->id, 'qty' => 20, 'unit' => 'ml', 'variant_temperature' => 'all']]],
+        ];
+        foreach ($addonRecipes as [$addon, $lines]) {
+            if ($addon->recipeItems()->count() === 0) {
+                $recipeService->saveRecipe($addon, $lines);
+            }
+        }
 
         // 9. Promos
         Promo::updateOrCreate(['code' => 'KLASSIEK10'], [

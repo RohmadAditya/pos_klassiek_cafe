@@ -113,7 +113,16 @@ export async function renderMasterSectionView(container, section = 'products') {
                     </td>
                     <td class="py-3 px-3 font-finance text-[#6E5849]">${escapeHtml(p.sku)}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
-                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(p.hpp_price) || 0}">${formatRupiah(p.hpp_price)}</td>` : ''}
+                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(p.hpp_price) || 0}">
+                      <div>${formatRupiah(p.hpp_price)}</div>
+                      <div class="mt-0.5">
+                        ${
+                          p.has_recipe
+                            ? `<span class="inline-block px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${p.recipe_count} bhn</span>`
+                            : `<span class="inline-block px-1.5 py-0.5 rounded bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
+                        }
+                      </div>
+                    </td>` : ''}
                     <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(p.price) || 0}">${formatRupiah(p.price)}</td>
                     ${
                       showHpp
@@ -126,6 +135,13 @@ export async function renderMasterSectionView(container, section = 'products') {
                       </span>
                     </td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
+                      ${
+                        isOwnerOrSuper
+                          ? `<button data-recipe-prod="${p.id}" title="Atur Resep & HPP" class="m-recipe-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors">
+                               <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep
+                             </button>`
+                          : ''
+                      }
                       <button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
                       </button>
@@ -146,6 +162,12 @@ export async function renderMasterSectionView(container, section = 'products') {
 
       addBtn?.addEventListener('click', () => openProductModal(null, categories, reload));
       document.getElementById('masterProductsTable')?.addEventListener('click', (e) => {
+        const recipeBtn = e.target.closest('.m-recipe-prod');
+        if (recipeBtn) {
+          const item = products.find((x) => String(x.id) === String(recipeBtn.dataset.recipeProd));
+          if (item) openRecipeModal('product', item, reload);
+          return;
+        }
         const editBtn = e.target.closest('.m-edit-prod');
         if (editBtn) {
           const item = products.find((x) => String(x.id) === String(editBtn.dataset.editProd));
@@ -236,12 +258,22 @@ export async function renderMasterSectionView(container, section = 'products') {
                 .map(
                   (a) => `<tr class="hover:bg-[#FAF6F0]">
                     <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(a.name)}</td>
-                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(a.hpp_price) || 0}">${formatRupiah(a.hpp_price)}</td>` : ''}
+                    ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(a.hpp_price) || 0}">
+                      <div>${formatRupiah(a.hpp_price)}</div>
+                      <div class="mt-0.5">
+                        ${
+                          a.has_recipe
+                            ? `<span class="inline-block px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${a.recipe_count} bhn</span>`
+                            : `<span class="inline-block px-1.5 py-0.5 rounded bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
+                        }
+                      </div>
+                    </td>` : ''}
                     <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(a.sell_price) || 0}">${formatRupiah(a.sell_price)}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${a.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${a.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
                       isOwnerOrSuper
-                        ? `<button data-edit="${a.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
+                        ? `<button data-recipe-addon="${a.id}" title="Atur Resep & HPP" class="m-recipe-addon inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors"><i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep</button>
+                           <button data-edit="${a.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
                            <button data-del="${a.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
                         : '<span class="text-[#6E5849]">-</span>'
                     }</td>
@@ -253,6 +285,12 @@ export async function renderMasterSectionView(container, section = 'products') {
         </div>`;
       addBtn?.addEventListener('click', () => openAddonModal(null, reload));
       document.getElementById('masterAddonsTable')?.addEventListener('click', (e) => {
+        const recipeBtn = e.target.closest('.m-recipe-addon');
+        if (recipeBtn) {
+          const item = items.find((x) => String(x.id) === String(recipeBtn.dataset.recipeAddon));
+          if (item) openRecipeModal('addon', item, reload);
+          return;
+        }
         const editBtn = e.target.closest('.m-edit');
         if (editBtn) {
           openAddonModal(items.find((x) => String(x.id) === editBtn.dataset.edit), reload);
@@ -865,5 +903,317 @@ function openPaymentMethodModal(item, accounts, onDone) {
         showToast(err.message, 'error');
       }
     });
+  });
+}
+
+// ================= RECIPE (BOM) MODAL =================
+function normalizeRecipeUnit(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (['g', 'gr', 'grm', 'gram', 'grams'].includes(u)) return 'gram';
+  if (['kg', 'kgs', 'kilo', 'kilogram', 'kilograms'].includes(u)) return 'kg';
+  if (['ml', 'cc', 'milliliter', 'milliliters'].includes(u)) return 'ml';
+  if (['l', 'lt', 'ltr', 'liter', 'liters', 'litre', 'litres'].includes(u)) return 'liter';
+  return u;
+}
+
+function getCompatibleRecipeUnits(stockUnit) {
+  const norm = normalizeRecipeUnit(stockUnit);
+  if (norm === 'kg' || norm === 'gram') return ['gram', 'kg'];
+  if (norm === 'liter' || norm === 'ml') return ['ml', 'liter'];
+  return [stockUnit];
+}
+
+function convertRecipeQty(qty, fromUnit, toUnit) {
+  const from = normalizeRecipeUnit(fromUnit);
+  const to = normalizeRecipeUnit(toUnit);
+  if (from === to) return qty;
+  if (from === 'gram' && to === 'kg') return qty / 1000;
+  if (from === 'kg' && to === 'gram') return qty * 1000;
+  if (from === 'ml' && to === 'liter') return qty / 1000;
+  if (from === 'liter' && to === 'ml') return qty * 1000;
+  return qty;
+}
+
+async function openRecipeModal(ownerType, item, onDone) {
+  const endpoint = ownerType === 'product'
+    ? `/api/master/products/${item.id}/recipe`
+    : `/api/master/addons/${item.id}/recipe`;
+  const ownerLabel = ownerType === 'product' ? 'Produk' : 'Add-On';
+
+  let recipeData;
+  let materials;
+  try {
+    const [rResp, mResp] = await Promise.all([
+      apiFetch(endpoint),
+      apiFetch('/api/master/raw-materials'),
+    ]);
+    recipeData = rResp.recipe;
+    materials = mResp.raw_materials || [];
+  } catch (err) {
+    showToast(err.message || 'Gagal memuat data resep.', 'error');
+    return;
+  }
+
+  const sellPrice = Number(recipeData?.sell_price ?? (ownerType === 'product' ? item.price : item.sell_price) ?? 0);
+  const rows = (recipeData?.items || []).map((r) => ({
+    raw_material_id: String(r.raw_material_id),
+    qty: String(r.qty),
+    unit: r.unit,
+    variant_temperature: r.variant_temperature || 'all',
+  }));
+
+  const matMap = new Map(materials.map((m) => [String(m.id), m]));
+
+  openModal(
+    `
+    <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
+      <div>
+        <h3 class="font-bold text-base text-[#3E2415] flex items-center gap-2">
+          <i data-lucide="flask-conical" class="w-4 h-4 text-[#B87A3D]"></i>
+          Atur Resep ${ownerLabel} — ${escapeHtml(item.name)}
+        </h3>
+        <p class="text-[11px] text-[#6E5849] mt-0.5">
+          Harga Jual: <strong class="font-finance text-[#3E2415]">${formatRupiah(sellPrice)}</strong> ·
+          HPP Saat Ini: <strong class="font-finance text-[#3E2415]">${formatRupiah(recipeData?.current_hpp_price || 0)}</strong>
+        </p>
+      </div>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl hover:bg-white/60"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+
+    <form id="mRecipeForm" class="p-6 space-y-4 text-xs">
+      <!-- Real-time HPP & Margin Preview -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB]">
+          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Estimasi HPP · Varian Hot / Default</p>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="recipeHppHot" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+            <span id="recipeMarginHot" class="font-finance font-bold text-[11px] text-[#15803D]">Margin Rp 0 (0%)</span>
+          </div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB]">
+          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Estimasi HPP · Varian Ice</p>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="recipeHppIce" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+            <span id="recipeMarginIce" class="font-finance font-bold text-[11px] text-[#15803D]">Margin Rp 0 (0%)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <p class="font-bold text-[#3E2415]">Komposisi Bahan Baku</p>
+        <button type="button" id="recipeAddRowBtn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+          <i data-lucide="plus" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Tambah Bahan
+        </button>
+      </div>
+
+      <div id="recipeRowsContainer" class="space-y-2 max-h-[300px] overflow-y-auto pr-1"></div>
+
+      <div id="recipeEmptyHint" class="hidden p-4 rounded-xl bg-[#FAF6F0] border border-dashed border-[#E5DACB] text-center text-[#6E5849]">
+        Belum ada bahan baku di resep ini. Jika disimpan kosong, ${ownerLabel.toLowerCase()} akan memakai <strong>HPP manual</strong> dan <strong>tidak memotong stok otomatis</strong> saat transaksi POS.
+      </div>
+
+      <p class="text-[11px] text-[#6E5849] leading-relaxed">
+        Konversi satuan otomatis didukung untuk <code class="font-finance">kg ↔ gram</code> dan <code class="font-finance">liter ↔ ml</code>.
+        Nilai HPP dihitung berdasarkan <code class="font-finance">last_buy_price</code> terbaru dan otomatis ter-update saat ada pembelian baru.
+      </p>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold text-[#6E5849]">Batal</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Simpan Resep & Sinkronkan HPP</button>
+      </div>
+    </form>
+  `,
+    'max-w-3xl'
+  );
+
+  const rowsContainer = document.getElementById('recipeRowsContainer');
+  const emptyHint = document.getElementById('recipeEmptyHint');
+
+  function updateSummary() {
+    const hasRows = rows.length > 0;
+    emptyHint?.classList.toggle('hidden', hasRows);
+
+    let hotTotal = 0;
+    let iceTotal = 0;
+
+    rows.forEach((row, idx) => {
+      const mat = matMap.get(String(row.raw_material_id));
+      const qtyNum = Math.max(0, Number(row.qty) || 0);
+      let estCost = 0;
+      if (mat && qtyNum > 0) {
+        const qtyStock = convertRecipeQty(qtyNum, row.unit, mat.unit);
+        estCost = qtyStock * Number(mat.last_buy_price || 0);
+      }
+
+      const costEl = rowsContainer?.querySelector(`[data-row-cost="${idx}"]`);
+      if (costEl) costEl.textContent = formatRupiah(estCost);
+
+      if (row.variant_temperature === 'all' || row.variant_temperature === 'hot') hotTotal += estCost;
+      if (row.variant_temperature === 'all' || row.variant_temperature === 'ice') iceTotal += estCost;
+    });
+
+    const hotDisplay = hasRows ? hotTotal : Number(recipeData?.current_hpp_price || 0);
+    const iceDisplay = hasRows ? iceTotal : Number(recipeData?.current_hpp_price || 0);
+    const hotMargin = sellPrice - hotDisplay;
+    const iceMargin = sellPrice - iceDisplay;
+    const hotPct = sellPrice > 0 ? ((hotMargin / sellPrice) * 100).toFixed(1) : '0.0';
+    const icePct = sellPrice > 0 ? ((iceMargin / sellPrice) * 100).toFixed(1) : '0.0';
+
+    const hppHotEl = document.getElementById('recipeHppHot');
+    const hppIceEl = document.getElementById('recipeHppIce');
+    const mHotEl = document.getElementById('recipeMarginHot');
+    const mIceEl = document.getElementById('recipeMarginIce');
+    if (hppHotEl) hppHotEl.textContent = formatRupiah(hotDisplay);
+    if (hppIceEl) hppIceEl.textContent = formatRupiah(iceDisplay);
+    if (mHotEl) {
+      mHotEl.textContent = `Margin ${formatRupiah(hotMargin)} (${hotPct}%)`;
+      mHotEl.className = `font-finance font-bold text-[11px] ${hotMargin >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`;
+    }
+    if (mIceEl) {
+      mIceEl.textContent = `Margin ${formatRupiah(iceMargin)} (${icePct}%)`;
+      mIceEl.className = `font-finance font-bold text-[11px] ${iceMargin >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`;
+    }
+  }
+
+  function renderRows() {
+    if (!rowsContainer) return;
+    if (rows.length === 0) {
+      rowsContainer.innerHTML = '';
+      updateSummary();
+      return;
+    }
+
+    rowsContainer.innerHTML = rows
+      .map((row, idx) => {
+        const selectedMat = matMap.get(String(row.raw_material_id)) || materials[0];
+        const compatUnits = selectedMat ? getCompatibleRecipeUnits(selectedMat.unit) : [row.unit];
+        if (!compatUnits.includes(row.unit) && compatUnits.length > 0) {
+          row.unit = compatUnits[0];
+        }
+
+        return `
+          <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" data-row-idx="${idx}">
+            <div class="col-span-12 sm:col-span-4">
+              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Bahan Baku</label>
+              <select data-field="raw_material_id" data-idx="${idx}" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                ${materials
+                  .map(
+                    (m) =>
+                      `<option value="${m.id}" ${String(m.id) === String(row.raw_material_id) ? 'selected' : ''}>${escapeHtml(m.name)} (${escapeHtml(m.unit)})</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div class="col-span-4 sm:col-span-2">
+              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Qty</label>
+              <input data-field="qty" data-idx="${idx}" type="number" step="0.001" min="0.001" required value="${escapeHtml(row.qty)}" placeholder="Qty" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance text-xs text-right outline-none" />
+            </div>
+            <div class="col-span-4 sm:col-span-2">
+              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Satuan</label>
+              <select data-field="unit" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                ${compatUnits.map((u) => `<option value="${escapeHtml(u)}" ${row.unit === u ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="col-span-4 sm:col-span-2">
+              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Varian</label>
+              <select data-field="variant_temperature" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                <option value="all" ${row.variant_temperature === 'all' ? 'selected' : ''}>Semua</option>
+                <option value="hot" ${row.variant_temperature === 'hot' ? 'selected' : ''}>Hot saja</option>
+                <option value="ice" ${row.variant_temperature === 'ice' ? 'selected' : ''}>Ice saja</option>
+              </select>
+            </div>
+            <div class="col-span-10 sm:col-span-1 text-right">
+              <span data-row-cost="${idx}" class="font-finance font-bold text-[11px] text-[#3E2415] whitespace-nowrap">Rp 0</span>
+            </div>
+            <div class="col-span-2 sm:col-span-1 text-right">
+              <button type="button" data-remove-idx="${idx}" class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FEE2E2]" title="Hapus Bahan">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    refreshIcons();
+    updateSummary();
+  }
+
+  document.getElementById('recipeAddRowBtn')?.addEventListener('click', () => {
+    if (materials.length === 0) {
+      showToast('Tambahkan data Bahan Baku terlebih dahulu.', 'warning');
+      return;
+    }
+    const firstMat = materials[0];
+    const compat = getCompatibleRecipeUnits(firstMat.unit);
+    rows.push({
+      raw_material_id: String(firstMat.id),
+      qty: '1',
+      unit: compat[0],
+      variant_temperature: 'all',
+    });
+    renderRows();
+  });
+
+  rowsContainer?.addEventListener('change', (e) => {
+    const el = e.target;
+    const idx = el.dataset.idx;
+    const field = el.dataset.field;
+    if (idx === undefined || !field || !rows[idx]) return;
+
+    rows[idx][field] = el.value;
+    if (field === 'raw_material_id') {
+      const mat = matMap.get(String(el.value));
+      if (mat) {
+        rows[idx].unit = getCompatibleRecipeUnits(mat.unit)[0];
+      }
+      renderRows();
+    } else {
+      updateSummary();
+    }
+  });
+
+  rowsContainer?.addEventListener('input', (e) => {
+    const el = e.target;
+    const idx = el.dataset.idx;
+    const field = el.dataset.field;
+    if (idx !== undefined && field === 'qty' && rows[idx]) {
+      rows[idx].qty = el.value;
+      updateSummary();
+    }
+  });
+
+  rowsContainer?.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-remove-idx]');
+    if (!rmBtn) return;
+    const idx = Number(rmBtn.dataset.removeIdx);
+    rows.splice(idx, 1);
+    renderRows();
+  });
+
+  renderRows();
+
+  document.getElementById('mRecipeForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payloadItems = rows.map((r) => ({
+      raw_material_id: Number(r.raw_material_id),
+      qty: Number(r.qty),
+      unit: r.unit,
+      variant_temperature: r.variant_temperature || 'all',
+    }));
+
+    await withSubmitGuard(e.target, async () => {
+      try {
+        const resp = await apiFetch(endpoint, {
+          method: 'PUT',
+          body: JSON.stringify({ items: payloadItems }),
+        });
+        showToast(resp.message || 'Resep disimpan.', 'success');
+        closeModal();
+        onDone();
+      } catch (err) {
+        showToast(err.message || 'Gagal menyimpan resep.', 'error');
+      }
+    }, { loadingText: 'Menyimpan...' });
   });
 }

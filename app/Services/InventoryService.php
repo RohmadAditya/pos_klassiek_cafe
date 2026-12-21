@@ -20,7 +20,8 @@ class InventoryService
     public function __construct(
         private readonly AccountingLedgerService $ledger,
         private readonly VoidPinService $voidPin,
-        private readonly AuditLogService $auditLog
+        private readonly AuditLogService $auditLog,
+        private readonly RecipeService $recipes
     ) {}
 
     public function createPurchase(User $user, array $data): Purchase
@@ -112,6 +113,8 @@ class InventoryService
                         'current_stock' => $after,
                         'last_buy_price' => $item['unit_cost'],
                     ]);
+
+                    $this->recipes->syncHppByRawMaterial($material);
 
                     WarehouseMovement::create([
                         'raw_material_id' => $material->id,
@@ -511,6 +514,8 @@ class InventoryService
                         'current_stock' => $after,
                         'last_buy_price' => $item['unit_cost'],
                     ]);
+
+                    $this->recipes->syncHppByRawMaterial($material);
 
                     WarehouseMovement::create([
                         'raw_material_id' => $material->id,

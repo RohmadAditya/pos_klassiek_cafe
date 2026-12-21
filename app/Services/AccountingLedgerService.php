@@ -130,7 +130,7 @@ class AccountingLedgerService
         );
     }
 
-    public function reverseSale(Sale $sale, CashBankAccount $targetAccount, float $totalHpp): void
+    public function reverseSale(Sale $sale, CashBankAccount $targetAccount, float $totalHpp, bool $reverseHpp = true): void
     {
         $targetCoa = $targetAccount->coa ?? $this->coa('1101');
         $promoVoidCoa = $this->coa('4102');
@@ -151,7 +151,7 @@ class AccountingLedgerService
             ],
         ];
 
-        if ($totalHpp > 0) {
+        if ($reverseHpp && $totalHpp > 0) {
             $lines[] = [
                 'coa' => $inventoryCoa,
                 'debit' => round($totalHpp, 2),

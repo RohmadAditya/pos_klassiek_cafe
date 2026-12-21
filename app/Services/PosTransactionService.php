@@ -7,11 +7,13 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductAddon;
 use App\Models\Promo;
+use App\Models\RawMaterial;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\User;
+use App\Models\WarehouseMovement;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,7 +24,8 @@ class PosTransactionService
     public function __construct(
         private readonly AccountingLedgerService $ledger,
         private readonly VoidPinService $voidPin,
-        private readonly AuditLogService $auditLog
+        private readonly AuditLogService $auditLog,
+        private readonly RecipeService $recipes
     ) {}
 
     public function getDrawerAccount(): CashBankAccount
@@ -160,18 +163,19 @@ class PosTransactionService
             }
 
             $productIds = collect($rawItems)->pluck('product_id')->filter()->unique()->values();
-            $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+            $products = Product::with('recipeItems.rawMaterial')->whereIn('id', $productIds)->get()->keyBy('id');
 
             $allAddonIds = collect($rawItems)
                 ->flatMap(fn ($i) => $i['addon_ids'] ?? [])
                 ->filter()
                 ->unique()
                 ->values();
-            $addonsMap = ProductAddon::whereIn('id', $allAddonIds)->get()->keyBy('id');
+            $addonsMap = ProductAddon::with('recipeItems.rawMaterial')->whereIn('id', $allAddonIds)->get()->keyBy('id');
 
             $subtotal = 0.0;
             $totalHpp = 0.0;
             $preparedItems = [];
+            $aggregatedConsumption = [];
 
             foreach ($rawItems as $itemInput) {
                 $product = $products->get($itemInput['product_id']);
@@ -183,33 +187,90 @@ class PosTransactionService
                 }
 
                 $qty = max(1, (int) ($itemInput['qty'] ?? 1));
+                $temperature = $itemInput['temperature'] ?? null;
                 $addonIds = $itemInput['addon_ids'] ?? [];
                 $addonSellTotal = 0.0;
                 $addonHppTotal = 0.0;
                 $addonDetails = [];
+                $consumedForLine = [];
+
+                // Product HPP & consumption from recipe (fallback to manual hpp_price if no recipe)
+                if ($product->recipeItems->isNotEmpty()) {
+                    $prodCalc = $this->recipes->calculateItemHpp($product->recipeItems, $temperature, $qty);
+                    $productUnitHpp = (float) $prodCalc['unit_hpp'];
+                    foreach ($prodCalc['components'] as $comp) {
+                        $mid = $comp['raw_material_id'];
+                        if (! isset($consumedForLine[$mid])) {
+                            $consumedForLine[$mid] = [
+                                'raw_material_id' => $mid,
+                                'code' => $comp['code'],
+                                'name' => $comp['name'],
+                                'stock_unit' => $comp['stock_unit'],
+                                'qty_stock_unit' => 0.0,
+                                'unit_cost' => $comp['unit_cost'],
+                                'line_cost' => 0.0,
+                            ];
+                        }
+                        $consumedForLine[$mid]['qty_stock_unit'] = round($consumedForLine[$mid]['qty_stock_unit'] + $comp['total_qty_stock_unit'], 6);
+                        $consumedForLine[$mid]['line_cost'] = round($consumedForLine[$mid]['line_cost'] + $comp['line_cost'], 2);
+                    }
+                } else {
+                    $productUnitHpp = (float) $product->hpp_price;
+                }
 
                 foreach ($addonIds as $aid) {
                     if ($addon = $addonsMap->get($aid)) {
                         $addonSellTotal += (float) $addon->sell_price;
-                        $addonHppTotal += (float) $addon->hpp_price;
+
+                        if ($addon->recipeItems->isNotEmpty()) {
+                            $addonCalc = $this->recipes->calculateItemHpp($addon->recipeItems, $temperature, $qty);
+                            $addonUnitHpp = (float) $addonCalc['unit_hpp'];
+                            foreach ($addonCalc['components'] as $comp) {
+                                $mid = $comp['raw_material_id'];
+                                if (! isset($consumedForLine[$mid])) {
+                                    $consumedForLine[$mid] = [
+                                        'raw_material_id' => $mid,
+                                        'code' => $comp['code'],
+                                        'name' => $comp['name'],
+                                        'stock_unit' => $comp['stock_unit'],
+                                        'qty_stock_unit' => 0.0,
+                                        'unit_cost' => $comp['unit_cost'],
+                                        'line_cost' => 0.0,
+                                    ];
+                                }
+                                $consumedForLine[$mid]['qty_stock_unit'] = round($consumedForLine[$mid]['qty_stock_unit'] + $comp['total_qty_stock_unit'], 6);
+                                $consumedForLine[$mid]['line_cost'] = round($consumedForLine[$mid]['line_cost'] + $comp['line_cost'], 2);
+                            }
+                        } else {
+                            $addonUnitHpp = (float) $addon->hpp_price;
+                        }
+
+                        $addonHppTotal += $addonUnitHpp;
                         $addonDetails[] = [
                             'id' => $addon->id,
                             'name' => $addon->name,
                             'sell_price' => (float) $addon->sell_price,
-                            'hpp_price' => (float) $addon->hpp_price,
+                            'hpp_price' => round($addonUnitHpp, 2),
                         ];
                     }
                 }
 
+                foreach ($consumedForLine as $mid => $row) {
+                    if (! isset($aggregatedConsumption[$mid])) {
+                        $aggregatedConsumption[$mid] = 0.0;
+                    }
+                    $aggregatedConsumption[$mid] = round($aggregatedConsumption[$mid] + $row['qty_stock_unit'], 6);
+                }
+
                 $unitPrice = round((float) $product->price + $addonSellTotal, 2);
-                $unitHpp = round((float) $product->hpp_price + $addonHppTotal, 2);
+                $unitHpp = round($productUnitHpp + $addonHppTotal, 2);
                 $lineSubtotal = round($unitPrice * $qty, 2);
 
                 $subtotal += $lineSubtotal;
                 $totalHpp += round($unitHpp * $qty, 2);
 
                 $variants = [
-                    'temperature' => $itemInput['temperature'] ?? null,
+                    'temperature' => $temperature,
                     'sugar' => $itemInput['sugar'] ?? null,
                     'addons' => $addonDetails,
                     'note' => $itemInput['note'] ?? null,
@@ -219,6 +280,7 @@ class PosTransactionService
                     'product_id' => $product->id,
                     'product_name' => $product->name,
                     'variants_json' => $variants,
+                    'consumed_materials_json' => ! empty($consumedForLine) ? array_values($consumedForLine) : null,
                     'qty' => $qty,
                     'unit_hpp_price' => $unitHpp,
                     'unit_price' => $unitPrice,
@@ -298,6 +360,62 @@ class PosTransactionService
                 $sale->items()->create($itemRow);
             }
 
+            // Deduct raw materials automatically from recipe consumption (allow negative stock)
+            $stockWarnings = [];
+            foreach ($aggregatedConsumption as $materialId => $deductQty) {
+                $deductQty = round((float) $deductQty, 3);
+                if ($deductQty <= 0) {
+                    continue;
+                }
+
+                $material = RawMaterial::lockForUpdate()->find($materialId);
+                if (! $material) {
+                    continue;
+                }
+
+                $before = (float) $material->current_stock;
+                $after = round($before - $deductQty, 3);
+                $material->update(['current_stock' => $after]);
+
+                WarehouseMovement::create([
+                    'raw_material_id' => $material->id,
+                    'user_id' => $user->id,
+                    'type' => 'stock_out',
+                    'reference_type' => 'sale',
+                    'reference_id' => $sale->id,
+                    'qty' => $deductQty,
+                    'stock_before' => $before,
+                    'stock_after' => $after,
+                    'notes' => "Pemotongan otomatis resep POS {$sale->invoice_no}",
+                ]);
+
+                if ($after < 0) {
+                    $stockWarnings[] = [
+                        'raw_material_id' => $material->id,
+                        'code' => $material->code,
+                        'name' => $material->name,
+                        'unit' => $material->unit,
+                        'current_stock' => $after,
+                        'min_stock' => (float) $material->min_stock,
+                        'level' => 'negative',
+                        'message' => "Stok {$material->name} minus ({$after} {$material->unit}).",
+                    ];
+                } elseif ($after <= (float) $material->min_stock) {
+                    $stockWarnings[] = [
+                        'raw_material_id' => $material->id,
+                        'code' => $material->code,
+                        'name' => $material->name,
+                        'unit' => $material->unit,
+                        'current_stock' => $after,
+                        'min_stock' => (float) $material->min_stock,
+                        'level' => $after <= 0 ? 'empty' : 'low',
+                        'message' => $after <= 0
+                            ? "Stok {$material->name} habis ({$after} {$material->unit})."
+                            : "Stok {$material->name} menipis ({$after} {$material->unit}).",
+                    ];
+                }
+            }
+
             $targetAccount = CashBankAccount::lockForUpdate()->findOrFail($paymentMethod->cash_bank_account_id);
             $targetAccount->current_balance = round((float) $targetAccount->current_balance + $grandTotal, 2);
             $targetAccount->save();
@@ -309,11 +427,14 @@ class PosTransactionService
 
             $this->ledger->recordSale($sale, $targetAccount, $totalHpp);
 
-            return $sale->load(['items', 'paymentMethod', 'promo', 'user', 'shift']);
+            $loaded = $sale->load(['items', 'paymentMethod', 'promo', 'user', 'shift']);
+            $loaded->setAttribute('stock_warnings', $stockWarnings);
+
+            return $loaded;
         });
     }
 
-    public function voidSale(Sale $sale, User $executor, string $pin, string $reason): Sale
+    public function voidSale(Sale $sale, User $executor, string $pin, string $reason, bool $restoreStock = true): Sale
     {
         if (trim($reason) === '') {
             throw ValidationException::withMessages(['reason' => ['Alasan pembatalan (void) wajib diisi.']]);
@@ -321,7 +442,7 @@ class PosTransactionService
 
         $authorizer = $this->voidPin->authorize($pin);
 
-        return DB::transaction(function () use ($sale, $executor, $authorizer, $reason) {
+        return DB::transaction(function () use ($sale, $executor, $authorizer, $reason, $restoreStock) {
             $lockedSale = Sale::lockForUpdate()
                 ->with(['items', 'paymentMethod', 'shift'])
                 ->findOrFail($sale->id);
@@ -340,6 +461,67 @@ class PosTransactionService
             }
 
             $totalHpp = (float) $lockedSale->items->sum(fn (SaleItem $i) => $i->qty * $i->unit_hpp_price);
+            $restoredMaterials = [];
+
+            if ($restoreStock) {
+                $toRestore = [];
+                foreach ($lockedSale->items as $item) {
+                    $consumed = $item->consumed_materials_json;
+                    if (is_array($consumed)) {
+                        foreach ($consumed as $comp) {
+                            $mid = (int) ($comp['raw_material_id'] ?? 0);
+                            $qty = (float) ($comp['qty_stock_unit'] ?? 0);
+                            if ($mid > 0 && $qty > 0) {
+                                $toRestore[$mid] = round(($toRestore[$mid] ?? 0.0) + $qty, 6);
+                            }
+                        }
+                    }
+                }
+
+                // Fallback to recorded warehouse_movements if snapshot empty (e.g. older sales)
+                if (empty($toRestore)) {
+                    $oldMovements = WarehouseMovement::where('reference_type', 'sale')
+                        ->where('reference_id', $lockedSale->id)
+                        ->get();
+                    foreach ($oldMovements as $mv) {
+                        $mid = (int) $mv->raw_material_id;
+                        $toRestore[$mid] = round(($toRestore[$mid] ?? 0.0) + (float) $mv->qty, 6);
+                    }
+                }
+
+                foreach ($toRestore as $materialId => $restoreQty) {
+                    $restoreQty = round((float) $restoreQty, 3);
+                    if ($restoreQty <= 0) {
+                        continue;
+                    }
+                    $material = RawMaterial::lockForUpdate()->find($materialId);
+                    if (! $material) {
+                        continue;
+                    }
+                    $before = (float) $material->current_stock;
+                    $after = round($before + $restoreQty, 3);
+                    $material->update(['current_stock' => $after]);
+
+                    WarehouseMovement::create([
+                        'raw_material_id' => $material->id,
+                        'user_id' => $executor->id,
+                        'type' => 'stock_in',
+                        'reference_type' => 'sale_void',
+                        'reference_id' => $lockedSale->id,
+                        'qty' => $restoreQty,
+                        'stock_before' => $before,
+                        'stock_after' => $after,
+                        'notes' => "Pengembalian stok VOID {$lockedSale->invoice_no}",
+                    ]);
+
+                    $restoredMaterials[] = [
+                        'raw_material_id' => $material->id,
+                        'name' => $material->name,
+                        'qty' => $restoreQty,
+                        'unit' => $material->unit,
+                    ];
+                }
+            }
 
             $lockedSale->update([
                 'status' => 'void',
@@ -347,9 +529,11 @@ class PosTransactionService
                 'void_authorized_by' => $authorizer->id,
                 'void_reason' => trim($reason),
                 'voided_at' => now(),
+                'stock_restored_at' => $restoreStock ? now() : null,
             ]);
 
-            $this->ledger->reverseSale($lockedSale, $targetAccount, $totalHpp);
+            // Sesuai keputusan bisnis: saat restore_stock = false (waste), jurnal HPP tidak dibalik.
+            $this->ledger->reverseSale($lockedSale, $targetAccount, $totalHpp, $restoreStock);
 
             $this->auditLog->record(
                 $executor,
@@ -362,6 +546,8 @@ class PosTransactionService
                     'invoice_no' => $lockedSale->invoice_no,
                     'authorized_by' => $authorizer->name,
                     'reason' => trim($reason),
+                    'restore_stock' => $restoreStock,
+                    'restored_materials' => $restoreStock ? $restoredMaterials : [],
                 ]
             );
 

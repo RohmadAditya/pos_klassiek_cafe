@@ -172,6 +172,13 @@ function openVoidSaleModal(sale, onDone) {
         <label class="block font-bold text-[#3E2415] mb-1">Alasan Pembatalan (Wajib) *</label>
         <textarea name="reason" rows="2" required minlength="3" placeholder="Contoh: Salah input menu / pelanggan batal..." class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B91C1C]"></textarea>
       </div>
+      <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] cursor-pointer">
+        <input name="restore_stock" type="checkbox" checked class="mt-0.5 accent-[#3E2415]" />
+        <span class="leading-snug">
+          <strong class="block text-[#3E2415]">Kembalikan stok bahan baku ke gudang?</strong>
+          <span class="text-[11px] text-[#6E5849]">Centang jika salah input (belum dibuat). Hapus centang jika minuman sudah terlanjur dibuat / waste (jurnal HPP tidak dibalik).</span>
+        </span>
+      </label>
       <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
         <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold text-[#6E5849]">Batal</button>
         <button type="submit" class="px-4 py-2 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-semibold">Eksekusi Void Transaksi</button>
@@ -184,15 +191,16 @@ function openVoidSaleModal(sale, onDone) {
     const f = e.target;
     const pin = f.pin.value.trim();
     const reason = f.reason.value.trim();
+    const restoreStock = Boolean(f.restore_stock?.checked);
 
     await withSubmitGuard(f, async () => {
       if (store.isOnline && sale.id) {
         try {
-          await apiFetch(`/api/sales/${sale.id}/void`, {
+          const resp = await apiFetch(`/api/sales/${sale.id}/void`, {
             method: 'POST',
-            body: JSON.stringify({ pin, reason }),
+            body: JSON.stringify({ pin, reason, restore_stock: restoreStock }),
           });
-          showToast(`Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
+          showToast(resp.message || `Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
           closeModal();
           onDone();
           return;
@@ -210,6 +218,7 @@ function openVoidSaleModal(sale, onDone) {
         sale_client_uuid: sale.client_uuid,
         pin,
         reason,
+        restore_stock: restoreStock,
       });
       sale.status = 'void';
       sale.void_reason = reason;

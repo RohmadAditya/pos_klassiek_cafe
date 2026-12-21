@@ -29,6 +29,7 @@ class Sale extends Model
         'void_authorized_by',
         'void_reason',
         'voided_at',
+        'stock_restored_at',
         'synced_at',
     ];
 
@@ -40,6 +41,7 @@ class Sale extends Model
         'paid_amount' => 'float',
         'change_amount' => 'float',
         'voided_at' => 'datetime',
+        'stock_restored_at' => 'datetime',
         'synced_at' => 'datetime',
     ];
 
