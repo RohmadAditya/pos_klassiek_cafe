@@ -304,6 +304,32 @@ export function renderSidebarShiftCard() {
   }
 }
 
+export async function syncActiveShiftState() {
+  if (!store.isOnline) {
+    renderSidebar();
+    updateTopbarStatus();
+    return null;
+  }
+  try {
+    const [{ apiFetch }, { idbSet }] = await Promise.all([
+      import('../api.js'),
+      import('../pwa/idb.js'),
+    ]);
+    const resp = await apiFetch('/api/shifts/current');
+    store.activeShift = resp.active_shift ?? null;
+    if (typeof resp.drawer_balance === 'number') {
+      store.drawerBalance = resp.drawer_balance;
+      await idbSet('drawer_balance', resp.drawer_balance);
+    }
+    await idbSet('active_shift', store.activeShift);
+    renderSidebar();
+    updateTopbarStatus();
+    return resp;
+  } catch (_) {
+    return null;
+  }
+}
+
 export function updateTopbarStatus() {
   const user = store.user;
   if (user) {

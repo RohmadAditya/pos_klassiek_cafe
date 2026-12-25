@@ -3,7 +3,7 @@ import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, withSubmitGuard } from '../ui/plugins.js';
-import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
+import { closeModal, openModal, openSalePrintModal, showToast, syncActiveShiftState, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
 const historyFilter = {
@@ -316,6 +316,7 @@ function openVoidSaleModal(sale, onDone) {
             method: 'POST',
             body: JSON.stringify({ pin, reason, restore_stock: restoreStock }),
           });
+          await syncActiveShiftState();
           showToast(resp.message || `Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
           closeModal();
           onDone();

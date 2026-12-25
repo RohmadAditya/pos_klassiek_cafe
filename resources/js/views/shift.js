@@ -4,10 +4,11 @@ import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
 import { hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue, withSubmitGuard } from '../ui/plugins.js';
-import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, showToast, updateTopbarStatus } from '../ui/shell.js';
+import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, renderSidebar, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
 
 let lastClosedSummary = null;
+let lastShiftsList = [];
 
 function openShiftModal(drawerBalance, defaultFloat, onDone) {
   openModal(`
@@ -96,10 +97,11 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
           }
           await idbSet('active_shift', store.activeShift);
           lastClosedSummary = null;
+          renderSidebar();
           updateTopbarStatus();
           closeModal();
           showToast(resp.message, 'success');
-          onDone();
+          await onDone();
           return;
         } catch (err) {
           if (!err.isNetwork) {
@@ -232,10 +234,11 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
           store.drawerBalance = nextDrawerBalance;
           await idbSet('active_shift', null);
           await idbSet('drawer_balance', nextDrawerBalance);
+          renderSidebar();
           updateTopbarStatus();
           closeModal();
           showToast(resp.message, 'success');
-          onDone();
+          await onDone();
           return;
         } catch (err) {
           if (!err.isNetwork) {
@@ -322,7 +325,7 @@ function openEditShiftNotesModal(sh, onDone) {
 }
 
 export async function renderShiftView(container) {
-  let shiftsList = [];
+  let shiftsList = lastShiftsList;
   let drawerBalance = store.drawerBalance || 0;
   let defaultFloat = Number(store.settings?.default_drawer_float || 300000);
 
@@ -334,8 +337,11 @@ export async function renderShiftView(container) {
       defaultFloat = Number(curResp.default_drawer_float || 300000);
       store.drawerBalance = drawerBalance;
       shiftsList = listResp.shifts || [];
+      lastShiftsList = shiftsList;
       await idbSet('active_shift', store.activeShift);
       await idbSet('drawer_balance', drawerBalance);
+      renderSidebar();
+      updateTopbarStatus();
     } catch (_) {}
   }
 

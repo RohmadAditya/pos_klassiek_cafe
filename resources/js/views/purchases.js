@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
-import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
+import { closeModal, openConfirmDeleteModal, openModal, showToast, syncActiveShiftState } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
 function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials, suppliers, onDone) {
@@ -241,6 +241,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
             method: isEdit ? 'PUT' : 'POST',
             body: JSON.stringify(payload),
           });
+          await syncActiveShiftState();
           closeModal();
           showToast(resp.message, 'success');
           onDone();
@@ -393,6 +394,7 @@ async function renderPurchaseSectionView(container, expenseType) {
         } jika masih aktif.`,
         onConfirm: async () => {
           await apiFetch(`/api/purchases/${id}`, { method: 'DELETE' });
+          await syncActiveShiftState();
           showToast(`Nota ${purNo} berhasil dihapus.`, 'success');
           reload();
         },
@@ -436,6 +438,7 @@ async function renderPurchaseSectionView(container, expenseType) {
               reason: f.reason.value.trim(),
             }),
           });
+          await syncActiveShiftState();
           closeModal();
           showToast(`Nota ${purNo} berhasil di-VOID.`, 'success');
           reload();
