@@ -17,12 +17,15 @@ use App\Models\StockOpname;
 use App\Models\User;
 use App\Models\WarehouseMovement;
 use App\Services\AuditLogService;
+use App\Services\BackupService;
 use App\Services\PermissionRegistry;
 use Database\Seeders\DefaultDataSeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SettingController extends Controller
 {
@@ -308,18 +311,87 @@ class SettingController extends Controller
         return response()->json(['logs' => $logs]);
     }
 
-    public function backup(): JsonResponse
+    public function backup(BackupService $backups): JsonResponse
+    {
+        return response()->json($backups->export());
+    }
+
+    public function savedBackups(BackupService $backups): JsonResponse
     {
         return response()->json([
-            'exported_at' => now()->toIso8601String(),
-            'settings' => Setting::allAsMap(),
-            'categories' => DB::table('categories')->get(),
-            'products' => Product::all(),
-            'raw_materials' => RawMaterial::all(),
-            'cash_bank_accounts' => CashBankAccount::all(),
-            'sales_count' => Sale::count(),
-            'purchases_count' => Purchase::count(),
-            'ledger_entries_count' => LedgerEntry::count(),
+            'backups' => $backups->listSavedBackups(),
+            'schedule' => 'Otomatis setiap hari pukul 02:00 (retensi 14 hari)',
+        ]);
+    }
+
+    public function runServerBackup(Request $request, BackupService $backups): JsonResponse
+    {
+        $result = $backups->saveToDisk(14);
+
+        $this->auditLog->record($request->user(), 'system_backup_snapshot', 'system', null, null, [
+            'filename' => $result['filename'],
+            'size_bytes' => $result['size_bytes'],
+            'pruned' => $result['pruned'],
+        ]);
+
+        return response()->json([
+            'message' => "Snapshot backup {$result['filename']} berhasil disimpan di server.",
+            'snapshot' => $result,
+            'backups' => $backups->listSavedBackups(),
+        ], 201);
+    }
+
+    public function downloadSavedBackup(string $filename): StreamedResponse|JsonResponse
+    {
+        $safe = basename($filename);
+        if ($safe !== $filename || ! str_ends_with($safe, '.json')) {
+            return response()->json(['message' => 'Nama file backup tidak valid.'], 422);
+        }
+
+        $path = BackupService::BACKUP_DIR . '/' . $safe;
+        $storage = Storage::disk('local');
+        if (! $storage->exists($path)) {
+            return response()->json(['message' => 'File backup tidak ditemukan.'], 404);
+        }
+
+        return $storage->download($path, $safe, [
+            'Content-Type' => 'application/json; charset=UTF-8',
+        ]);
+    }
+
+    public function restore(Request $request, BackupService $backups): JsonResponse
+    {
+        if ($request->hasFile('file')) {
+            $request->validate([
+                'file' => ['required', 'file', 'mimes:json,txt', 'max:51200'],
+            ], [
+                'file.mimes' => 'File backup harus berformat JSON.',
+            ]);
+
+            $raw = file_get_contents($request->file('file')->getRealPath());
+            $payload = json_decode((string) $raw, true);
+            if (! is_array($payload)) {
+                return response()->json([
+                    'message' => 'File JSON backup rusak atau tidak dapat dibaca.',
+                ], 422);
+            }
+        } else {
+            $payload = $request->all();
+        }
+
+        $actorId = $request->user()?->id;
+        $counts = $backups->restore($payload);
+
+        $actorAfterRestore = $actorId ? User::find($actorId) : null;
+        $this->auditLog->record($actorAfterRestore, 'system_restore', 'system', null, null, [
+            'exported_at' => $payload['exported_at'] ?? null,
+            'restored_counts' => $counts,
+        ]);
+
+        return response()->json([
+            'message' => 'Data sistem berhasil di-restore dari backup JSON.',
+            'restored_counts' => $counts,
+            'total_rows' => array_sum($counts),
         ]);
     }
 

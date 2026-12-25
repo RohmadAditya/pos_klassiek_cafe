@@ -14,7 +14,7 @@ use App\Http\Controllers\Api\WarehouseController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
-Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -41,7 +41,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:history.read,pos.read');
     Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:history.read,pos.read');
     Route::post('/sales', [SaleController::class, 'store'])->middleware('permission:pos.create');
-    Route::post('/sales/{sale}/void', [SaleController::class, 'void'])->middleware('permission:history.delete');
+    Route::post('/sales/{sale}/void', [SaleController::class, 'void'])->middleware(['permission:history.delete', 'throttle:void-pin']);
     Route::post('/sync/outbox', [SaleController::class, 'syncBatch'])->middleware('permission:pos.create,history.delete');
 
     // Warehouse overview & Stock Out
@@ -54,7 +54,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Purchases (Stock In & Operasional Non-Stock — further scoped by expense_type inside controller)
     Route::get('/purchases', [PurchaseController::class, 'index'])->middleware('permission:purchases_non_stock.read,purchases_stock_in.read');
     Route::post('/purchases', [PurchaseController::class, 'store'])->middleware('permission:purchases_non_stock.create,purchases_stock_in.create');
-    Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void'])->middleware('permission:purchases_non_stock.delete,purchases_stock_in.delete');
+    Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void'])->middleware(['permission:purchases_non_stock.delete,purchases_stock_in.delete', 'throttle:void-pin']);
     Route::put('/purchases/{purchase}', [PurchaseController::class, 'update'])->middleware('permission:purchases_non_stock.update,purchases_stock_in.update');
     Route::delete('/purchases/{purchase}', [PurchaseController::class, 'destroy'])->middleware('permission:purchases_non_stock.delete,purchases_stock_in.delete');
 
@@ -162,6 +162,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('permission:special.system_maintenance')->group(function () {
         Route::get('/settings/backup', [SettingController::class, 'backup']);
+        Route::get('/settings/backups', [SettingController::class, 'savedBackups']);
+        Route::post('/settings/backups/run', [SettingController::class, 'runServerBackup']);
+        Route::get('/settings/backups/{filename}', [SettingController::class, 'downloadSavedBackup']);
+        Route::post('/settings/restore', [SettingController::class, 'restore']);
         Route::post('/settings/reset', [SettingController::class, 'resetSystem']);
     });
 });

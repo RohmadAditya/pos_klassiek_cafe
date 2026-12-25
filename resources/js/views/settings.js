@@ -230,6 +230,18 @@ export async function renderSettingsView(container) {
     showToast(err.message, 'error');
   }
 
+  let savedBackups = [];
+  let backupScheduleText = '';
+  if (canMaintain) {
+    try {
+      const bResp = await apiFetch('/api/settings/backups');
+      savedBackups = bResp.backups || [];
+      backupScheduleText = bResp.schedule || '';
+    } catch (_) {}
+  }
+
+  const formatKb = (bytes) => `${(Number(bytes || 0) / 1024).toFixed(1)} KB`;
+
   cleanupContainerUI(container);
   container.innerHTML = `
     <section class="animate-fade-up">
@@ -284,18 +296,58 @@ export async function renderSettingsView(container) {
       </div>
 
       <!-- Sinkronisasi PWA & Pemeliharaan Sistem -->
-      <div class="lg:col-span-5 bg-white rounded-2xl border border-[#E5DACB] shadow-card p-5 space-y-3 text-xs">
-        <h2 class="font-bold text-sm text-[#3E2415]">Sinkronisasi PWA & Pemeliharaan Sistem</h2>
-        <p class="text-[#6E5849]">Antrean Offline: <strong class="font-finance text-[#3E2415]">${store.outboxCount} item</strong> · Sinkron terakhir: ${store.lastSyncedAt ? formatDateTime(store.lastSyncedAt) : '-'}</p>
-        <div class="flex flex-wrap gap-2">
-          <button id="setForceSyncBtn" class="px-3.5 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Sinkronisasi Sekarang</button>
-          ${
-            canMaintain
-              ? `<button id="setBackupBtn" class="px-3.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] font-semibold">Backup JSON</button>
-                 <button id="setResetBtn" class="px-3.5 py-2 rounded-xl bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold">Reset Data Default</button>`
-              : ''
-          }
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-[#E5DACB] shadow-card p-5 space-y-4 text-xs">
+        <div class="space-y-2">
+          <h2 class="font-bold text-sm text-[#3E2415]">Sinkronisasi PWA & Pemeliharaan Sistem</h2>
+          <p class="text-[#6E5849]">Antrean Offline: <strong class="font-finance text-[#3E2415]">${store.outboxCount} item</strong> · Sinkron terakhir: ${store.lastSyncedAt ? formatDateTime(store.lastSyncedAt) : '-'}</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button id="setForceSyncBtn" class="px-3.5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Sinkronisasi Sekarang</button>
+            ${
+              canMaintain
+                ? `<button id="setBackupBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] font-semibold">
+                     <i data-lucide="download" class="w-3.5 h-3.5"></i> Backup JSON
+                   </button>
+                   <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#B87A3D]/40 bg-[#FEF3C7]/60 hover:bg-[#FEF3C7] text-[#3E2415] font-semibold cursor-pointer">
+                     <i data-lucide="upload" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Restore JSON
+                     <input id="setRestoreFileInput" type="file" accept=".json,application/json" class="hidden" />
+                   </label>
+                   <button id="setResetBtn" class="px-3.5 py-2 rounded-xl bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">Reset Data Default</button>`
+                : ''
+            }
+          </div>
         </div>
+
+        ${
+          canMaintain
+            ? `<div class="pt-3 border-t border-[#E5DACB] space-y-2.5">
+                 <div class="flex items-center justify-between gap-2">
+                   <div>
+                     <h3 class="font-bold text-[#3E2415]">Snapshot Backup Server</h3>
+                     <p class="text-[10.5px] text-[#6E5849]">${escapeHtml(backupScheduleText || 'Otomatis setiap hari pukul 02:00 (retensi 14 hari)')}</p>
+                   </div>
+                   <button id="setRunSnapshotBtn" class="px-3 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold shrink-0">Simpan Snapshot</button>
+                 </div>
+                 ${
+                   savedBackups.length
+                     ? `<ul class="divide-y divide-[#E5DACB]/60 rounded-xl border border-[#E5DACB] overflow-hidden max-h-48 overflow-y-auto">
+                          ${savedBackups
+                            .map(
+                              (b) => `
+                              <li class="px-3 py-2 flex items-center justify-between gap-2 bg-[#FAF6F0]/50 hover:bg-[#FAF6F0]">
+                                <div class="min-w-0">
+                                  <p class="font-finance font-semibold text-[11px] text-[#3E2415] truncate">${escapeHtml(b.filename)}</p>
+                                  <p class="text-[10px] text-[#6E5849]">${escapeHtml(formatDateTime(b.created_at))} · ${formatKb(b.size_bytes)}</p>
+                                </div>
+                                <button type="button" data-dl-backup="${escapeHtml(b.filename)}" class="set-dl-backup-btn px-2 py-1 rounded-md border border-[#E5DACB] bg-white hover:bg-[#F3ECE1] text-[10.5px] font-semibold shrink-0">Unduh</button>
+                              </li>`
+                            )
+                            .join('')}
+                        </ul>`
+                     : `<p class="text-[11px] text-[#6E5849] italic py-2 px-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">Belum ada snapshot backup tersimpan di server.</p>`
+                 }
+               </div>`
+            : ''
+        }
       </div>
     </div>
   `;
@@ -348,10 +400,63 @@ export async function renderSettingsView(container) {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('Backup JSON berhasil diunduh.', 'success');
+      showToast('Backup JSON lengkap berhasil diunduh.', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  document.getElementById('setRunSnapshotBtn')?.addEventListener('click', async () => {
+    try {
+      const resp = await apiFetch('/api/settings/backups/run', { method: 'POST' });
+      showToast(resp.message, 'success');
+      renderSettingsView(container);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  container.querySelectorAll('.set-dl-backup-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const filename = btn.dataset.dlBackup;
+      try {
+        const data = await apiFetch(`/api/settings/backups/${encodeURIComponent(filename)}`);
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(`Backup ${filename} diunduh.`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.getElementById('setRestoreFileInput')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    openConfirmDeleteModal({
+      title: 'Restore Backup JSON',
+      message: `Seluruh data saat ini akan DIGANTI dengan isi file "${file.name}". Pastikan Anda sudah mengunduh backup terbaru sebelum melanjutkan.`,
+      confirmLabel: 'Ya, Restore Sekarang',
+      onConfirm: async () => {
+        const fd = new FormData();
+        fd.append('file', file);
+        const resp = await apiFetch('/api/settings/restore', { method: 'POST', body: fd });
+        await outboxClear();
+        const boot = await apiFetch('/api/bootstrap');
+        await applyBootstrapPayload(boot);
+        renderSidebar();
+        showToast(`${resp.message} (${resp.total_rows} baris dipulihkan).`, 'success');
+        renderSettingsView(container);
+      },
+    });
   });
 
   document.getElementById('setResetBtn')?.addEventListener('click', () => {
