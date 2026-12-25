@@ -5,11 +5,11 @@
   <title>{{ $dataset['title'] }}</title>
   <style>
     @page {
-      margin: 18mm 14mm 16mm 14mm;
+      margin: 16mm 12mm 16mm 12mm;
     }
     body {
       font-family: DejaVu Sans, sans-serif;
-      font-size: 9px;
+      font-size: 8.5px;
       color: #3E2415;
       margin: 0;
       padding: 0;
@@ -19,20 +19,20 @@
       color: #FAF6F0;
       padding: 12px 16px;
       border-radius: 6px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .header h1 {
-      font-size: 14px;
+      font-size: 13.5px;
       margin: 0 0 3px 0;
       letter-spacing: 0.3px;
     }
     .header .meta {
-      font-size: 8.5px;
+      font-size: 8px;
       color: #E5DACB;
       margin: 0;
     }
     .info-bar {
-      font-size: 8.5px;
+      font-size: 8px;
       color: #6E5849;
       margin-bottom: 10px;
       padding: 6px 10px;
@@ -44,17 +44,23 @@
       width: 100%;
       border-collapse: collapse;
     }
+    thead {
+      display: table-header-group;
+    }
+    tr {
+      page-break-inside: avoid;
+    }
     thead th {
       background: #F3ECE1;
       color: #3E2415;
       font-weight: bold;
-      font-size: 8.5px;
+      font-size: 8px;
       text-align: left;
-      padding: 6px 7px;
+      padding: 5px 6px;
       border: 1px solid #E5DACB;
     }
     tbody td {
-      padding: 5px 7px;
+      padding: 4.5px 6px;
       border: 1px solid #E5DACB;
       vertical-align: top;
     }
@@ -70,7 +76,16 @@
       background: #3E2415 !important;
       color: #FAF6F0;
       font-weight: bold;
-      font-size: 9.5px;
+      font-size: 9px;
+    }
+    .section-title {
+      margin: 14px 0 6px 0;
+      padding: 5px 8px;
+      background: #E5DACB;
+      color: #3E2415;
+      font-weight: bold;
+      font-size: 9px;
+      border-radius: 3px;
     }
     .num {
       text-align: right;
@@ -80,11 +95,18 @@
       color: #B91C1C;
     }
     .footer {
-      margin-top: 14px;
-      font-size: 8px;
+      position: fixed;
+      bottom: -11mm;
+      left: 0;
+      right: 0;
+      font-size: 7.5px;
       color: #6E5849;
       border-top: 1px solid #E5DACB;
-      padding-top: 6px;
+      padding-top: 4px;
+    }
+    .page-number:after {
+      content: "Halaman " counter(page) " / " counter(pages);
+      float: right;
     }
   </style>
 </head>
@@ -108,13 +130,14 @@
   @php
     $currencySet = array_flip($dataset['currency_cols']);
     $percentSet = array_flip($dataset['percent_cols']);
+    $numberSet = array_flip($dataset['number_cols'] ?? []);
   @endphp
 
   <table>
     <thead>
       <tr>
         @foreach($dataset['headers'] as $idx => $label)
-          <th class="{{ isset($currencySet[$idx]) || isset($percentSet[$idx]) ? 'num' : '' }}">{{ $label }}</th>
+          <th class="{{ isset($currencySet[$idx]) || isset($percentSet[$idx]) || isset($numberSet[$idx]) ? 'num' : '' }}">{{ $label }}</th>
         @endforeach
       </tr>
     </thead>
@@ -133,6 +156,8 @@
               </td>
             @elseif(isset($percentSet[$colIdx]) && is_numeric($val))
               <td class="num">{{ number_format((float) $val, 1, ',', '.') }}%</td>
+            @elseif(isset($numberSet[$colIdx]) && is_numeric($val))
+              <td class="num">{{ rtrim(rtrim(number_format((float) $val, 3, ',', '.'), '0'), ',') }}</td>
             @else
               <td>{{ $val }}</td>
             @endif
@@ -148,8 +173,39 @@
     </tbody>
   </table>
 
+  @foreach($dataset['extra_sections'] ?? [] as $section)
+    @php $secCurrencySet = array_flip($section['currency_cols'] ?? []); @endphp
+    <div class="section-title">{{ $section['title'] }}</div>
+    <table>
+      <thead>
+        <tr>
+          @foreach($section['headers'] as $idx => $label)
+            <th class="{{ isset($secCurrencySet[$idx]) ? 'num' : '' }}">{{ $label }}</th>
+          @endforeach
+        </tr>
+      </thead>
+      <tbody>
+        @foreach($section['rows'] as $values)
+          <tr>
+            @foreach($values as $colIdx => $val)
+              @if(isset($secCurrencySet[$colIdx]) && is_numeric($val))
+                @php $isNeg = ((float) $val) < 0; @endphp
+                <td class="num {{ $isNeg ? 'neg' : '' }}">
+                  {{ ((float) $val) < 0 ? '-Rp ' . number_format(abs((float) $val), 0, ',', '.') : 'Rp ' . number_format((float) $val, 0, ',', '.') }}
+                </td>
+              @else
+                <td>{{ $val }}</td>
+              @endif
+            @endforeach
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
+  @endforeach
+
   <div class="footer">
-    Dokumen dihasilkan otomatis oleh {{ $dataset['cafe_name'] }} (Klassiek POS).
+    <span>Dokumen dihasilkan otomatis oleh {{ $dataset['cafe_name'] }} (Klassiek POS).</span>
+    <span class="page-number"></span>
   </div>
 </body>
 </html>

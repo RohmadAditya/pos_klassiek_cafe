@@ -33,6 +33,17 @@ class ReportExportService
         $cafeAddress = $settings['cafe_address'] ?? '';
         $cafePhone = $settings['cafe_phone'] ?? '';
 
+        $formatDt = static function (?string $iso): string {
+            if (! $iso) {
+                return '-';
+            }
+            try {
+                return \Carbon\Carbon::parse($iso)->format('d/m/Y H:i');
+            } catch (\Throwable) {
+                return $iso;
+            }
+        };
+
         $dataset = [
             'type' => $type,
             'cafe_name' => $cafeName,
@@ -47,7 +58,9 @@ class ReportExportService
             'rows' => [],
             'currency_cols' => [],
             'percent_cols' => [],
+            'number_cols' => [],
             'highlight_rows' => [], // row index (0-based) => 'subtotal' | 'total' | 'negative'
+            'extra_sections' => [], // optional secondary tables (e.g. opname sessions)
         ];
 
         if ($type === 'profit-loss') {
@@ -55,25 +68,31 @@ class ReportExportService
             $dataset['orientation'] = 'portrait';
             $dataset['title'] = 'Laporan Laba Rugi Usaha';
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
-            $dataset['headers'] = ['Komponen Laba Rugi', 'Nominal (Rp)'];
+            $dataset['headers'] = ['Komponen Laba Rugi', 'Nominal (Rp)', 'Rasio (%)'];
             $dataset['currency_cols'] = [1];
+            $dataset['percent_cols'] = [2];
             $dataset['rows'] = [
-                ['Pendapatan Penjualan Kotor', (float) $d['gross_sales']],
-                ['(-) Potongan Promo / Diskon', -((float) $d['promo_discounts'])],
-                ['(-) Void Penjualan', -((float) $d['void_amount'])],
-                ['Pendapatan Penjualan Bersih', (float) $d['net_sales']],
-                ['(-) Total HPP Terjual (Snapshot)', -((float) $d['total_cogs'])],
-                ['Laba Kotor (Gross Profit)', (float) $d['gross_profit']],
-                ['(+) Pendapatan Lain-Lain', (float) $d['other_income']],
-                ['(-) Beban Operasional Petty Cash', -((float) $d['petty_cash_expenses'])],
-                ['(-) Beban Utilitas, Gaji & Umum', -((float) $d['utility_salary_rent'])],
-                ['(-/+) Selisih Kas Shift & Stok Opname', -((float) $d['inventory_and_shift_variance'])],
-                ['Laba Bersih Operasional', (float) $d['net_operating_profit']],
+                ['Pendapatan Penjualan Kotor', (float) $d['gross_sales'], ''],
+                ['(-) Potongan Promo / Diskon', -((float) $d['promo_discounts']), ''],
+                ['(-) Void Penjualan', -((float) $d['void_amount']), ''],
+                ['Pendapatan Penjualan Bersih', (float) $d['net_sales'], 100.0],
+                ['(-) Total HPP Terjual (Snapshot)', -((float) $d['total_cogs']), $d['net_sales'] > 0 ? round(($d['total_cogs'] / $d['net_sales']) * 100, 1) : 0.0],
+                ['Laba Kotor (Gross Profit)', (float) $d['gross_profit'], (float) ($d['gross_margin_pct'] ?? 0)],
+                ['(+) Pendapatan Lain-Lain', (float) $d['other_income'], ''],
+                ['(-) Beban Operasional Petty Cash', -((float) $d['petty_cash_expenses']), ''],
+                ['(-) Beban Utilitas, Gaji & Umum', -((float) $d['utility_salary_rent']), ''],
+                ['(-/+) Selisih Kas Shift & Stok Opname', -((float) $d['inventory_and_shift_variance']), ''],
+                ['Total Beban Operasional', -((float) $d['total_operating_expenses']), (float) ($d['expense_ratio_pct'] ?? 0)],
+                ['Laba Bersih Operasional', (float) $d['net_operating_profit'], (float) ($d['net_margin_pct'] ?? 0)],
             ];
+            if (($d['tax_collected'] ?? 0) > 0) {
+                $dataset['rows'][] = ['Info: Termasuk Pajak PB1 Terkumpul', (float) $d['tax_collected'], ''];
+            }
             $dataset['highlight_rows'] = [
                 3 => 'subtotal',
                 5 => 'subtotal',
-                10 => 'total',
+                10 => 'subtotal',
+                11 => 'total',
             ];
         } elseif ($type === 'general-ledger') {
             $coaId = $request->query('coa_id') ? (int) $request->query('coa_id') : null;
@@ -82,9 +101,13 @@ class ReportExportService
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
             $dataset['headers'] = ['Tanggal', 'No. Referensi', 'Akun COA', 'Keterangan', 'Debit (Rp)', 'Kredit (Rp)', 'Saldo Berjalan (Rp)'];
             $dataset['currency_cols'] = [4, 5, 6];
+            if ($coaId) {
+                $dataset['rows'][] = ['-', 'SALDO AWAL', '-', 'Saldo sebelum periode', '', '', (float) ($d['opening_balance'] ?? 0)];
+                $dataset['highlight_rows'][0] = 'subtotal';
+            }
             foreach ($d['entries'] as $row) {
                 $dataset['rows'][] = [
-                    $row['entry_date'],
+                    $formatDt($row['entry_date']),
                     $row['reference_no'],
                     $row['account_name'],
                     $row['description'],
@@ -93,17 +116,31 @@ class ReportExportService
                     (float) $row['running_balance'],
                 ];
             }
+            $totalIdx = count($dataset['rows']);
+            $dataset['rows'][] = [
+                '',
+                'TOTAL PERIODE',
+                '',
+                '',
+                (float) ($d['total_debit'] ?? 0),
+                (float) ($d['total_credit'] ?? 0),
+                (float) ($d['closing_balance'] ?? 0),
+            ];
+            $dataset['highlight_rows'][$totalIdx] = 'total';
         } elseif ($type === 'sales-void') {
-            $d = $reports->salesAndVoid($start, $end, $canSeeHpp);
+            $pmId = $request->query('payment_method_id') ? (int) $request->query('payment_method_id') : null;
+            $userId = $request->query('user_id') ? (int) $request->query('user_id') : null;
+            $orderType = $request->query('order_type') ?: null;
+            $d = $reports->salesAndVoid($start, $end, $canSeeHpp, $pmId, $userId, $orderType);
             $dataset['title'] = 'Laporan Penjualan & Audit Void';
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
-            $headers = ['Invoice', 'Tanggal', 'Tipe', 'Meja', 'Pelanggan', 'Kasir', 'Metode', 'Total (Rp)', 'Status'];
+            $headers = ['Invoice', 'Tanggal', 'Tipe', 'Meja', 'Pelanggan', 'Kasir', 'Metode', 'Total (Rp)', 'Status', 'Waktu Void', 'Otorisasi PIN', 'Alasan Void'];
             $currencyCols = [7];
             if ($canSeeHpp) {
                 $headers[] = 'Total HPP (Rp)';
                 $headers[] = 'Laba Kotor (Rp)';
-                $currencyCols[] = 9;
-                $currencyCols[] = 10;
+                $currencyCols[] = 12;
+                $currencyCols[] = 13;
             }
             $dataset['headers'] = $headers;
             $dataset['currency_cols'] = $currencyCols;
@@ -113,18 +150,22 @@ class ReportExportService
             $sumProfit = 0.0;
 
             foreach (array_merge($d['sales'], $d['voids']) as $row) {
+                $isVoid = $row['status'] === 'void';
                 $line = [
                     $row['invoice_no'],
-                    $row['created_at'],
-                    $row['order_type'],
+                    $formatDt($row['created_at']),
+                    $row['order_type'] === 'takeaway' ? 'Takeaway' : 'Dine-In',
                     $row['table_no'] ?? '-',
                     $row['customer_name'] ?? '-',
                     $row['cashier'] ?? '-',
                     $row['payment_method'] ?? '-',
                     (float) $row['grand_total'],
                     strtoupper((string) $row['status']),
+                    $isVoid ? $formatDt($row['voided_at'] ?? null) : '-',
+                    $isVoid ? ($row['void_authorized_by'] ?? '-') : '-',
+                    $isVoid ? ($row['void_reason'] ?? '-') : '-',
                 ];
-                if ($row['status'] !== 'void') {
+                if (! $isVoid) {
                     $sumTotal += (float) $row['grand_total'];
                 }
                 if ($canSeeHpp) {
@@ -132,7 +173,7 @@ class ReportExportService
                     $profit = (float) ($row['gross_profit'] ?? 0);
                     $line[] = $hpp;
                     $line[] = $profit;
-                    if ($row['status'] !== 'void') {
+                    if (! $isVoid) {
                         $sumHpp += $hpp;
                         $sumProfit += $profit;
                     }
@@ -140,7 +181,7 @@ class ReportExportService
                 $dataset['rows'][] = $line;
             }
 
-            $totalRow = ['TOTAL (NON-VOID)', '', '', '', '', '', '', $sumTotal, ''];
+            $totalRow = ['TOTAL (NON-VOID)', '', '', '', '', '', '', $sumTotal, '', '', '', ''];
             if ($canSeeHpp) {
                 $totalRow[] = $sumHpp;
                 $totalRow[] = $sumProfit;
@@ -152,8 +193,9 @@ class ReportExportService
             $d = $reports->warehouseReport($start, $end);
             $dataset['title'] = 'Laporan Mutasi & Opname Gudang';
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
-            $dataset['headers'] = ['Kode', 'Bahan Baku', 'Satuan', 'Stok Awal', 'Stock In', 'Stock Out', 'Opname', 'Stok Akhir', 'Harga Beli (Rp)', 'Nilai Aset (Rp)'];
-            $dataset['currency_cols'] = [8, 9];
+            $dataset['headers'] = ['Kode', 'Bahan Baku', 'Satuan', 'Stok Awal', 'Masuk', 'Keluar (POS)', 'Keluar (Manual)', 'Opname', 'Stok Akhir', 'Harga Beli (Rp)', 'Nilai Aset (Rp)'];
+            $dataset['number_cols'] = [3, 4, 5, 6, 7, 8];
+            $dataset['currency_cols'] = [9, 10];
             $totalAsset = 0.0;
             foreach ($d['items'] as $row) {
                 $asset = (float) $row['asset_value'];
@@ -164,24 +206,47 @@ class ReportExportService
                     $row['unit'],
                     (float) $row['start_stock'],
                     (float) $row['stock_in'],
-                    (float) $row['stock_out'],
+                    (float) ($row['stock_out_pos'] ?? 0),
+                    (float) ($row['stock_out_manual'] ?? 0),
                     (float) $row['opname_adjustment'],
-                    (float) $row['current_stock'],
+                    (float) ($row['end_stock'] ?? $row['current_stock']),
                     (float) $row['last_buy_price'],
                     $asset,
                 ];
             }
             $totalIndex = count($dataset['rows']);
-            $dataset['rows'][] = ['TOTAL NILAI ASET', '', '', '', '', '', '', '', '', $totalAsset];
+            $dataset['rows'][] = ['TOTAL NILAI ASET', '', '', '', '', '', '', '', '', '', $totalAsset];
             $dataset['highlight_rows'][$totalIndex] = 'total';
+
+            if (! empty($d['opnames'])) {
+                $opRows = [];
+                foreach ($d['opnames'] as $op) {
+                    $opRows[] = [
+                        $op['opname_no'],
+                        $op['opname_date'] ?? '-',
+                        strtoupper((string) $op['status']),
+                        $op['user_name'] ?? '-',
+                        $op['approved_by_name'] ?? '-',
+                        (float) ($op['total_variance_value'] ?? 0),
+                        $op['notes'] ?? '-',
+                    ];
+                }
+                $dataset['extra_sections'][] = [
+                    'title' => 'Riwayat Sesi Stok Opname',
+                    'headers' => ['No. Opname', 'Tanggal', 'Status', 'Petugas', 'Disetujui Oleh', 'Nilai Selisih (Rp)', 'Catatan'],
+                    'currency_cols' => [5],
+                    'rows' => $opRows,
+                ];
+            }
         } elseif ($type === 'cogs') {
             $categoryId = $request->query('category_id') ? (int) $request->query('category_id') : null;
             $d = $reports->cogsAnalysis($start, $end, $categoryId, $request->query('search'));
             $dataset['title'] = 'Laporan Modal Menu (HPP) & Margin Keuntungan';
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
-            $dataset['headers'] = ['Produk', 'Kategori', 'Qty Terjual', 'HPP Satuan (Rp)', 'Total HPP (Rp)', 'Total Penjualan (Rp)', 'Laba Kotor (Rp)', 'Margin (%)'];
+            $dataset['headers'] = ['Produk', 'Kategori', 'Qty Terjual', 'HPP Satuan (Rp)', 'Total HPP (Rp)', 'Total Penjualan (Rp)', 'Laba Kotor (Rp)', 'Margin (%)', 'Kontribusi (%)'];
+            $dataset['number_cols'] = [2];
             $dataset['currency_cols'] = [3, 4, 5, 6];
-            $dataset['percent_cols'] = [7];
+            $dataset['percent_cols'] = [7, 8];
 
             $sumQty = 0;
             $sumHpp = 0.0;
@@ -202,12 +267,13 @@ class ReportExportService
                     (float) $row['total_sales'],
                     (float) $row['gross_profit'],
                     round((float) $row['gross_margin_pct'], 1),
+                    round((float) ($row['revenue_share_pct'] ?? 0), 1),
                 ];
             }
 
             $avgMargin = $sumSales > 0 ? round(($sumProfit / $sumSales) * 100, 1) : 0.0;
             $totalIndex = count($dataset['rows']);
-            $dataset['rows'][] = ['TOTAL', '', $sumQty, '', $sumHpp, $sumSales, $sumProfit, $avgMargin];
+            $dataset['rows'][] = ['TOTAL', '', $sumQty, '', $sumHpp, $sumSales, $sumProfit, $avgMargin, 100.0];
             $dataset['highlight_rows'][$totalIndex] = 'total';
         } else {
             $d = $reports->cashFlow($start, $end, $canSeeHpp ? 'owner' : 'spv');
@@ -217,15 +283,49 @@ class ReportExportService
             $dataset['headers'] = ['Kanal', 'Keterangan', 'Nominal (Rp)'];
             $dataset['currency_cols'] = [2];
             $dataset['rows'][] = ['Kas Laci', 'Penjualan POS Tunai', (float) $d['drawer_channel']['sales_in']];
+            $dataset['rows'][] = ['Kas Laci', 'Pemasukan Non-Kasir ke Laci', (float) ($d['drawer_channel']['non_cashier_in'] ?? 0)];
             $dataset['rows'][] = ['Kas Laci', 'Pembelian / Petty Cash Laci', -((float) $d['drawer_channel']['purchases_out'])];
+            $dataset['rows'][] = ['Kas Laci', 'Pengeluaran Non-Kasir dari Laci', -((float) ($d['drawer_channel']['non_cashier_out'] ?? 0))];
+            if (isset($d['drawer_channel']['net'])) {
+                $idx = count($dataset['rows']);
+                $dataset['rows'][] = ['Kas Laci', 'Arus Kas Bersih Laci', (float) $d['drawer_channel']['net']];
+                $dataset['highlight_rows'][$idx] = 'subtotal';
+            }
             if (isset($d['non_cash_channel'])) {
                 $dataset['rows'][] = ['Non-Tunai / Bank', 'Penjualan POS Non-Tunai', (float) $d['non_cash_channel']['sales_in']];
+                $dataset['rows'][] = ['Non-Tunai / Bank', 'Pemasukan Non-Kasir ke Bank / Brankas', (float) ($d['non_cash_channel']['non_cashier_in'] ?? 0)];
                 $dataset['rows'][] = ['Non-Tunai / Bank', 'Pembelian Transfer/Pusat', -((float) $d['non_cash_channel']['purchases_out'])];
+                $dataset['rows'][] = ['Non-Tunai / Bank', 'Pengeluaran Non-Kasir (Gaji, Utilitas, Prive)', -((float) ($d['non_cash_channel']['non_cashier_out'] ?? 0))];
+                $idx = count($dataset['rows']);
+                $dataset['rows'][] = ['Non-Tunai / Bank', 'Arus Kas Bersih Bank / Brankas', (float) $d['non_cash_channel']['net']];
+                $dataset['highlight_rows'][$idx] = 'subtotal';
+            } elseif (isset($d['non_cash_sales_in'])) {
+                $dataset['rows'][] = ['Non-Tunai (Info SPV)', 'Penjualan QRIS / Debit / Transfer', (float) $d['non_cash_sales_in']];
             }
             if (isset($d['net_cash_flow'])) {
                 $totalIndex = count($dataset['rows']);
-                $dataset['rows'][] = ['TOTAL', 'Arus Kas Bersih', (float) $d['net_cash_flow']];
+                $dataset['rows'][] = ['TOTAL', 'Arus Kas Bersih Keseluruhan', (float) $d['net_cash_flow']];
                 $dataset['highlight_rows'][$totalIndex] = 'total';
+            }
+
+            if (! empty($d['transfers'])) {
+                $trRows = [];
+                foreach ($d['transfers'] as $tr) {
+                    $trRows[] = [
+                        $tr['trx_no'],
+                        $formatDt($tr['trx_date'] ?? null),
+                        $tr['from'] ?? '-',
+                        $tr['to'] ?? '-',
+                        $tr['description'] ?? '-',
+                        (float) ($tr['amount'] ?? 0),
+                    ];
+                }
+                $dataset['extra_sections'][] = [
+                    'title' => 'Pindah Dana / Setor Kas ke Bank (Internal)',
+                    'headers' => ['No. Mutasi', 'Tanggal', 'Dari', 'Tujuan', 'Keterangan', 'Nominal (Rp)'],
+                    'currency_cols' => [5],
+                    'rows' => $trRows,
+                ];
             }
         }
 
@@ -280,6 +380,7 @@ class ReportExportService
 
         $currencySet = array_flip($dataset['currency_cols']);
         $percentSet = array_flip($dataset['percent_cols']);
+        $numberSet = array_flip($dataset['number_cols'] ?? []);
 
         // Data rows
         $rowNum = $headerRow + 1;
@@ -294,6 +395,9 @@ class ReportExportService
                     $sheet->getStyle($cell)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 } elseif (isset($percentSet[$colIdx]) && is_numeric($val)) {
                     $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('0.0"%"');
+                    $sheet->getStyle($cell)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                } elseif (isset($numberSet[$colIdx]) && is_numeric($val)) {
+                    $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0.###');
                     $sheet->getStyle($cell)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 }
             }
@@ -323,8 +427,55 @@ class ReportExportService
             $rowNum++;
         }
 
+        // Secondary tables (e.g. Stock Opname sessions, internal transfers)
+        foreach ($dataset['extra_sections'] ?? [] as $section) {
+            $rowNum += 1;
+            $secColCount = max(1, count($section['headers']));
+            $secLastCol = Coordinate::stringFromColumnIndex($secColCount);
+            $sheet->mergeCells("A{$rowNum}:{$secLastCol}{$rowNum}");
+            $sheet->setCellValue("A{$rowNum}", $section['title']);
+            $sheet->getStyle("A{$rowNum}:{$secLastCol}{$rowNum}")->applyFromArray([
+                'font' => ['bold' => true, 'size' => 11, 'color' => ['rgb' => '3E2415']],
+                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E5DACB']],
+            ]);
+            $sheet->getRowDimension($rowNum)->setRowHeight(22);
+            $rowNum++;
+
+            foreach ($section['headers'] as $idx => $label) {
+                $col = Coordinate::stringFromColumnIndex($idx + 1);
+                $sheet->setCellValue("{$col}{$rowNum}", $label);
+            }
+            $sheet->getStyle("A{$rowNum}:{$secLastCol}{$rowNum}")->applyFromArray([
+                'font' => ['bold' => true, 'size' => 9.5, 'color' => ['rgb' => '3E2415']],
+                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F3ECE1']],
+                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E5DACB']]],
+            ]);
+            $rowNum++;
+
+            $secCurrencySet = array_flip($section['currency_cols'] ?? []);
+            foreach ($section['rows'] as $values) {
+                foreach ($values as $colIdx => $val) {
+                    $col = Coordinate::stringFromColumnIndex($colIdx + 1);
+                    $cell = "{$col}{$rowNum}";
+                    $sheet->setCellValue($cell, $val);
+                    if (isset($secCurrencySet[$colIdx]) && is_numeric($val)) {
+                        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0;(#,##0);"-"');
+                        $sheet->getStyle($cell)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                    }
+                }
+                $sheet->getStyle("A{$rowNum}:{$secLastCol}{$rowNum}")->getBorders()->getAllBorders()
+                    ->setBorderStyle(Border::BORDER_THIN)
+                    ->getColor()->setRGB('E5DACB');
+                $rowNum++;
+            }
+        }
+
         // Auto-size columns
-        for ($i = 1; $i <= $colCount; $i++) {
+        $maxColCount = $colCount;
+        foreach ($dataset['extra_sections'] ?? [] as $section) {
+            $maxColCount = max($maxColCount, count($section['headers']));
+        }
+        for ($i = 1; $i <= $maxColCount; $i++) {
             $col = Coordinate::stringFromColumnIndex($i);
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }

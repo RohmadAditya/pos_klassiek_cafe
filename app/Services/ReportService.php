@@ -6,12 +6,14 @@ use App\Models\CashBankAccount;
 use App\Models\CashBankTransaction;
 use App\Models\ChartOfAccount;
 use App\Models\LedgerEntry;
+use App\Models\PaymentMethod;
 use App\Models\Purchase;
 use App\Models\RawMaterial;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
 use App\Models\StockOpname;
+use App\Models\User;
 use App\Models\WarehouseMovement;
 use Carbon\Carbon;
 
@@ -21,6 +23,11 @@ class ReportService
     {
         $start = $startDate ? Carbon::parse($startDate)->startOfDay() : now()->startOfMonth()->startOfDay();
         $end = $endDate ? Carbon::parse($endDate)->endOfDay() : now()->endOfDay();
+        if ($start->gt($end)) {
+            $tmp = $start->copy()->startOfDay();
+            $start = $end->copy()->startOfDay();
+            $end = $tmp->endOfDay();
+        }
         return [$start, $end];
     }
 
@@ -252,7 +259,35 @@ class ReportService
     public function profitLoss(?string $startDate, ?string $endDate): array
     {
         [$start, $end] = $this->parseDateRange($startDate, $endDate);
+        $metrics = $this->computeProfitLossMetrics($start, $end);
 
+        $periodDays = max(1, (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1);
+        $prevEnd = $start->copy()->subDay()->endOfDay();
+        $prevStart = $prevEnd->copy()->subDays($periodDays - 1)->startOfDay();
+        $prev = $this->computeProfitLossMetrics($prevStart, $prevEnd);
+
+        $pctDelta = static function (float $current, float $previous): float {
+            if (abs($previous) > 0.0001) {
+                return round((($current - $previous) / abs($previous)) * 100, 1);
+            }
+            return $current > 0 ? 100.0 : ($current < 0 ? -100.0 : 0.0);
+        };
+
+        $metrics['period'] = ['start' => $start->toDateString(), 'end' => $end->toDateString()];
+        $metrics['previous_period'] = [
+            'start' => $prevStart->toDateString(),
+            'end' => $prevEnd->toDateString(),
+            'net_sales' => $prev['net_sales'],
+            'net_operating_profit' => $prev['net_operating_profit'],
+            'revenue_change_pct' => $pctDelta($metrics['net_sales'], $prev['net_sales']),
+            'profit_change_pct' => $pctDelta($metrics['net_operating_profit'], $prev['net_operating_profit']),
+        ];
+
+        return $metrics;
+    }
+
+    private function computeProfitLossMetrics(Carbon $start, Carbon $end): array
+    {
         $sales = Sale::with('items')
             ->whereBetween('created_at', [$start, $end])
             ->get();
@@ -262,9 +297,11 @@ class ReportService
 
         $completedGross = round((float) $completedSales->sum(fn ($s) => $s->subtotal + $s->tax_amount), 2);
         $promoDiscounts = round((float) $completedSales->sum('discount_amount'), 2);
+        $taxCollected = round((float) $completedSales->sum('tax_amount'), 2);
         $voidTotal = round((float) $voidSales->sum('grand_total'), 2);
         $grossSalesBeforeDiscount = round($completedGross + $voidTotal, 2);
         $netSales = round((float) $completedSales->sum('grand_total'), 2);
+        $netSalesExTax = round($netSales - $taxCollected, 2);
 
         $totalCogs = round((float) $completedSales->sum(
             fn (Sale $s) => $s->items->sum(fn (SaleItem $i) => $i->qty * $i->unit_hpp_price)
@@ -318,20 +355,28 @@ class ReportService
         $totalOperatingExpenses = round($totalOperationalPettyCash + $utilitySalaryRent + $varianceNetExpense, 2);
         $netOperatingProfit = round($grossProfit + $otherIncome - $totalOperatingExpenses, 2);
 
+        $grossMarginPct = $netSales > 0 ? round(($grossProfit / $netSales) * 100, 1) : 0.0;
+        $netMarginPct = $netSales > 0 ? round(($netOperatingProfit / $netSales) * 100, 1) : 0.0;
+        $expenseRatioPct = $netSales > 0 ? round(($totalOperatingExpenses / $netSales) * 100, 1) : 0.0;
+
         return [
-            'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
             'gross_sales' => $grossSalesBeforeDiscount,
             'promo_discounts' => $promoDiscounts,
             'void_amount' => $voidTotal,
+            'tax_collected' => $taxCollected,
             'net_sales' => $netSales,
+            'net_sales_ex_tax' => $netSalesExTax,
             'total_cogs' => $totalCogs,
             'gross_profit' => $grossProfit,
+            'gross_margin_pct' => $grossMarginPct,
             'other_income' => $otherIncome,
             'petty_cash_expenses' => $totalOperationalPettyCash,
             'utility_salary_rent' => $utilitySalaryRent,
             'inventory_and_shift_variance' => $varianceNetExpense,
             'total_operating_expenses' => $totalOperatingExpenses,
+            'expense_ratio_pct' => $expenseRatioPct,
             'net_operating_profit' => $netOperatingProfit,
+            'net_margin_pct' => $netMarginPct,
         ];
     }
 
@@ -457,6 +502,26 @@ class ReportService
     {
         [$start, $end] = $this->parseDateRange($startDate, $endDate);
 
+        $selectedCoa = $coaId ? ChartOfAccount::find($coaId) : null;
+        $normalCredit = false;
+        if ($selectedCoa) {
+            $isCreditCategory = in_array($selectedCoa->category, ['equity', 'revenue', 'liability'], true);
+            $isContra = in_array($selectedCoa->code, ['3102', '4102'], true);
+            $normalCredit = $isCreditCategory && ! $isContra;
+        }
+
+        $openingBalance = 0.0;
+        if ($coaId) {
+            $prior = LedgerEntry::query()
+                ->where('coa_id', $coaId)
+                ->where('entry_date', '<', $start)
+                ->selectRaw('COALESCE(SUM(debit), 0) as deb, COALESCE(SUM(credit), 0) as cred')
+                ->first();
+            $pDeb = (float) ($prior->deb ?? 0);
+            $pCred = (float) ($prior->cred ?? 0);
+            $openingBalance = round($normalCredit ? ($pCred - $pDeb) : ($pDeb - $pCred), 2);
+        }
+
         $query = LedgerEntry::with('coa')
             ->whereBetween('entry_date', [$start, $end])
             ->orderBy('entry_date')
@@ -467,11 +532,14 @@ class ReportService
         }
 
         $entries = $query->get();
-        $runningBalance = 0.0;
+        $runningBalance = $openingBalance;
         $rows = [];
 
         foreach ($entries as $entry) {
-            $runningBalance = round($runningBalance + (float) $entry->debit - (float) $entry->credit, 2);
+            $delta = $normalCredit
+                ? ((float) $entry->credit - (float) $entry->debit)
+                : ((float) $entry->debit - (float) $entry->credit);
+            $runningBalance = round($runningBalance + $delta, 2);
             $rows[] = [
                 'id' => $entry->id,
                 'entry_date' => $entry->entry_date?->toIso8601String(),
@@ -489,8 +557,12 @@ class ReportService
 
         return [
             'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
+            'coa_id' => $coaId,
+            'normal_balance' => $normalCredit ? 'credit' : 'debit',
+            'opening_balance' => $openingBalance,
             'total_debit' => round((float) $entries->sum('debit'), 2),
             'total_credit' => round((float) $entries->sum('credit'), 2),
+            'closing_balance' => $runningBalance,
             'entries' => $rows,
         ];
     }
@@ -498,19 +570,48 @@ class ReportService
     /**
      * Kartu Laporan Penjualan & Void.
      */
-    public function salesAndVoid(?string $startDate, ?string $endDate, bool $canSeeHpp): array
-    {
+    public function salesAndVoid(
+        ?string $startDate,
+        ?string $endDate,
+        bool $canSeeHpp,
+        ?int $paymentMethodId = null,
+        ?int $userId = null,
+        ?string $orderType = null
+    ): array {
         [$start, $end] = $this->parseDateRange($startDate, $endDate);
 
-        $sales = Sale::with(['items', 'paymentMethod', 'user', 'voidAuthorizedByUser'])
-            ->whereBetween('created_at', [$start, $end])
-            ->latest('created_at')
-            ->get();
+        $applyFilters = static function ($query) use ($paymentMethodId, $userId, $orderType) {
+            if ($paymentMethodId) {
+                $query->where('payment_method_id', $paymentMethodId);
+            }
+            if ($userId) {
+                $query->where('user_id', $userId);
+            }
+            if ($orderType && in_array($orderType, ['dine_in', 'takeaway'], true)) {
+                $query->where('order_type', $orderType);
+            }
+        };
 
-        $completed = [];
-        $voids = [];
+        $completedQuery = Sale::with(['items', 'paymentMethod', 'user', 'voidAuthorizedByUser'])
+            ->where('status', 'completed')
+            ->whereBetween('created_at', [$start, $end]);
+        $applyFilters($completedQuery);
 
-        foreach ($sales as $s) {
+        $voidQuery = Sale::with(['items', 'paymentMethod', 'user', 'voidAuthorizedByUser'])
+            ->where('status', 'void')
+            ->where(function ($q) use ($start, $end) {
+                $q->whereBetween('voided_at', [$start, $end])
+                    ->orWhere(function ($fallback) use ($start, $end) {
+                        $fallback->whereNull('voided_at')
+                            ->whereBetween('created_at', [$start, $end]);
+                    });
+            });
+        $applyFilters($voidQuery);
+
+        $completedModels = $completedQuery->latest('created_at')->get();
+        $voidModels = $voidQuery->orderByDesc('voided_at')->orderByDesc('created_at')->get();
+
+        $mapRow = static function (Sale $s, bool $isVoid) use ($canSeeHpp): array {
             $hppTotal = (float) $s->items->sum(fn ($i) => $i->qty * $i->unit_hpp_price);
             $row = [
                 'id' => $s->id,
@@ -534,23 +635,47 @@ class ReportService
                 $row['gross_profit'] = round((float) $s->grand_total - $hppTotal, 2);
             }
 
-            if ($s->status === 'void') {
+            if ($isVoid) {
                 $row['void_reason'] = $s->void_reason;
                 $row['void_authorized_by'] = $s->voidAuthorizedByUser?->name;
                 $row['voided_at'] = $s->voided_at?->toIso8601String();
-                $voids[] = $row;
-            } else {
-                $completed[] = $row;
             }
-        }
+
+            return $row;
+        };
+
+        $completed = $completedModels->map(fn (Sale $s) => $mapRow($s, false))->values()->all();
+        $voids = $voidModels->map(fn (Sale $s) => $mapRow($s, true))->values()->all();
+
+        $completedTotal = round((float) $completedModels->sum('grand_total'), 2);
+        $voidTotal = round((float) $voidModels->sum('grand_total'), 2);
+        $totalAttempts = count($completed) + count($voids);
+
+        $paymentBreakdown = $completedModels
+            ->groupBy(fn (Sale $s) => $s->paymentMethod?->name ?? 'Lainnya')
+            ->map(fn ($group, $name) => [
+                'name' => $name,
+                'count' => $group->count(),
+                'total' => round((float) $group->sum('grand_total'), 2),
+            ])
+            ->sortByDesc('total')
+            ->values();
 
         return [
             'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
             'summary' => [
                 'completed_count' => count($completed),
-                'completed_total' => round(collect($completed)->sum('grand_total'), 2),
+                'completed_total' => $completedTotal,
+                'total_discount' => round((float) $completedModels->sum('discount_amount'), 2),
+                'total_tax' => round((float) $completedModels->sum('tax_amount'), 2),
                 'void_count' => count($voids),
-                'void_total' => round(collect($voids)->sum('grand_total'), 2),
+                'void_total' => $voidTotal,
+                'void_rate_pct' => $totalAttempts > 0 ? round((count($voids) / $totalAttempts) * 100, 1) : 0.0,
+                'payment_breakdown' => $paymentBreakdown,
+            ],
+            'filters' => [
+                'payment_methods' => PaymentMethod::orderBy('name')->get(['id', 'name']),
+                'cashiers' => User::orderBy('name')->get(['id', 'name']),
             ],
             'sales' => $completed,
             'voids' => $voids,
@@ -565,22 +690,35 @@ class ReportService
         [$start, $end] = $this->parseDateRange($startDate, $endDate);
 
         $materials = RawMaterial::orderBy('name')->get();
-        $movements = WarehouseMovement::whereBetween('created_at', [$start, $end])->get();
-        $movementsAfter = WarehouseMovement::where('created_at', '>', $end)->get();
 
-        $rows = $materials->map(function (RawMaterial $mat) use ($movements, $movementsAfter) {
-            $matMoves = $movements->where('raw_material_id', $mat->id);
-            $stockIn = round((float) $matMoves->where('type', 'stock_in')->sum('qty'), 3);
-            $stockOut = round((float) $matMoves->where('type', 'stock_out')->sum('qty'), 3);
-            $opnameAdj = round((float) $matMoves->where('type', 'stock_opname')->sum('qty'), 3);
+        $periodAgg = WarehouseMovement::query()
+            ->whereBetween('created_at', [$start, $end])
+            ->selectRaw('raw_material_id, type, reference_type, SUM(qty) as total_qty')
+            ->groupBy('raw_material_id', 'type', 'reference_type')
+            ->get()
+            ->groupBy('raw_material_id');
 
-            $afterNet = (float) $movementsAfter->where('raw_material_id', $mat->id)->sum(function ($m) {
-                return $m->type === 'stock_out' ? -(float) $m->qty : (float) $m->qty;
-            });
+        $afterNetByMat = WarehouseMovement::query()
+            ->where('created_at', '>', $end)
+            ->selectRaw("raw_material_id, SUM(CASE WHEN type = 'stock_out' THEN -qty ELSE qty END) as after_net")
+            ->groupBy('raw_material_id')
+            ->pluck('after_net', 'raw_material_id');
 
+        $rows = $materials->map(function (RawMaterial $mat) use ($periodAgg, $afterNetByMat) {
+            $agg = $periodAgg->get($mat->id) ?? collect();
+            $stockIn = round((float) $agg->where('type', 'stock_in')->sum('total_qty'), 3);
+            $stockOutRows = $agg->where('type', 'stock_out');
+            $stockOut = round((float) $stockOutRows->sum('total_qty'), 3);
+            $stockOutPos = round((float) $stockOutRows->where('reference_type', 'sale')->sum('total_qty'), 3);
+            $stockOutManual = round((float) $stockOutRows->where('reference_type', 'stock_out_manual')->sum('total_qty'), 3);
+            $opnameAdj = round((float) $agg->where('type', 'stock_opname')->sum('total_qty'), 3);
+
+            $afterNet = (float) ($afterNetByMat->get($mat->id) ?? 0);
             $endPeriodStock = round((float) $mat->current_stock - $afterNet, 3);
             $netPeriodChange = round($stockIn - $stockOut + $opnameAdj, 3);
             $startPeriodStock = round($endPeriodStock - $netPeriodChange, 3);
+
+            $assetValue = round($endPeriodStock * (float) $mat->last_buy_price, 2);
 
             return [
                 'raw_material_id' => $mat->id,
@@ -590,12 +728,14 @@ class ReportService
                 'start_stock' => $startPeriodStock,
                 'stock_in' => $stockIn,
                 'stock_out' => $stockOut,
+                'stock_out_pos' => $stockOutPos,
+                'stock_out_manual' => $stockOutManual,
                 'opname_adjustment' => $opnameAdj,
                 'end_stock' => $endPeriodStock,
                 'current_stock' => (float) $mat->current_stock,
                 'min_stock' => (float) $mat->min_stock,
                 'last_buy_price' => (float) $mat->last_buy_price,
-                'asset_value' => round((float) $mat->current_stock * (float) $mat->last_buy_price, 2),
+                'asset_value' => $assetValue,
                 'status' => $mat->stockStatus(),
             ];
         });
@@ -603,7 +743,18 @@ class ReportService
         $opnames = StockOpname::with(['user', 'approvedByUser'])
             ->whereBetween('opname_date', [$start->toDateString(), $end->toDateString()])
             ->latest('opname_date')
-            ->get();
+            ->get()
+            ->map(fn (StockOpname $op) => [
+                'id' => $op->id,
+                'opname_no' => $op->opname_no,
+                'opname_date' => $op->opname_date?->toDateString(),
+                'status' => $op->status,
+                'user_name' => $op->user?->name,
+                'approved_by_name' => $op->approvedByUser?->name,
+                'approved_at' => $op->approved_at?->toIso8601String(),
+                'total_variance_value' => (float) $op->total_variance_value,
+                'notes' => $op->notes,
+            ]);
 
         return [
             'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
@@ -621,53 +772,68 @@ class ReportService
     {
         [$start, $end] = $this->parseDateRange($startDate, $endDate);
 
-        $itemsQuery = SaleItem::query()
-            ->with(['product.category', 'sale'])
-            ->whereHas('sale', fn ($q) => $q->where('status', 'completed')->whereBetween('created_at', [$start, $end]));
+        $query = SaleItem::query()
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->leftJoin('products', 'products.id', '=', 'sale_items.product_id')
+            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+            ->where('sales.status', 'completed')
+            ->whereBetween('sales.created_at', [$start, $end]);
 
         if ($categoryId) {
-            $itemsQuery->whereHas('product', fn ($q) => $q->where('category_id', $categoryId));
+            $query->where('products.category_id', $categoryId);
         }
 
         if ($search && trim($search) !== '') {
             $term = '%' . trim($search) . '%';
-            $itemsQuery->where('product_name', 'like', $term);
+            $query->where('sale_items.product_name', 'like', $term);
         }
 
-        $saleItems = $itemsQuery->get();
+        $grouped = $query
+            ->selectRaw('sale_items.product_id, sale_items.product_name, MAX(categories.name) as category_name, SUM(sale_items.qty) as qty_sold, SUM(sale_items.qty * sale_items.unit_hpp_price) as total_hpp, SUM(sale_items.subtotal) as total_sales')
+            ->groupBy('sale_items.product_id', 'sale_items.product_name')
+            ->orderByDesc('total_sales')
+            ->get();
 
         $totalNetRevenue = round((float) Sale::query()
             ->where('status', 'completed')
             ->whereBetween('created_at', [$start, $end])
             ->sum('grand_total'), 2);
 
-        $grouped = $saleItems->groupBy(fn (SaleItem $i) => $i->product_id . '|' . $i->product_name);
+        $totalItemSales = round((float) $grouped->sum('total_sales'), 2);
+        $totalHpp = round((float) $grouped->sum('total_hpp'), 2);
+        $isFiltered = (bool) ($categoryId || ($search && trim($search) !== ''));
+        $revenueBase = $isFiltered ? $totalItemSales : ($totalNetRevenue > 0 ? $totalNetRevenue : $totalItemSales);
+        $discountTaxDiff = $isFiltered ? 0.0 : round($revenueBase - $totalItemSales, 2);
 
-        $rows = $grouped->map(function ($group) {
-            $first = $group->first();
-            $qtySold = (int) $group->sum('qty');
-            $totalHpp = round((float) $group->sum(fn (SaleItem $i) => $i->qty * $i->unit_hpp_price), 2);
-            $totalSales = round((float) $group->sum('subtotal'), 2);
-            $avgUnitHpp = $qtySold > 0 ? round($totalHpp / $qtySold, 2) : 0.0;
-            $grossProfit = round($totalSales - $totalHpp, 2);
-            $marginPct = $totalSales > 0 ? round(($grossProfit / $totalSales) * 100, 1) : 0.0;
+        $zeroHppCount = 0;
+        $rows = $grouped->map(function ($r) use ($totalItemSales, &$zeroHppCount) {
+            $qtySold = (int) $r->qty_sold;
+            $rowHpp = round((float) $r->total_hpp, 2);
+            $rowSales = round((float) $r->total_sales, 2);
+            $avgUnitHpp = $qtySold > 0 ? round($rowHpp / $qtySold, 2) : 0.0;
+            $grossProfit = round($rowSales - $rowHpp, 2);
+            $marginPct = $rowSales > 0 ? round(($grossProfit / $rowSales) * 100, 1) : 0.0;
+            $revenueSharePct = $totalItemSales > 0 ? round(($rowSales / $totalItemSales) * 100, 1) : 0.0;
+            $missingHpp = $qtySold > 0 && $avgUnitHpp <= 0;
+            if ($missingHpp) {
+                $zeroHppCount++;
+            }
 
             return [
-                'product_id' => $first->product_id,
-                'product_name' => $first->product_name,
-                'category_name' => $first->product?->category?->name ?? '-',
+                'product_id' => $r->product_id,
+                'product_name' => $r->product_name,
+                'category_name' => $r->category_name ?? '-',
                 'qty_sold' => $qtySold,
                 'unit_hpp_snapshot' => $avgUnitHpp,
-                'total_hpp' => $totalHpp,
-                'total_sales' => $totalSales,
+                'total_hpp' => $rowHpp,
+                'total_sales' => $rowSales,
                 'gross_profit' => $grossProfit,
                 'gross_margin_pct' => $marginPct,
+                'revenue_share_pct' => $revenueSharePct,
+                'missing_hpp' => $missingHpp,
             ];
-        })->sortByDesc('total_sales')->values();
+        })->values();
 
-        $totalHpp = round((float) $rows->sum('total_hpp'), 2);
-        $totalItemSales = round((float) $rows->sum('total_sales'), 2);
-        $revenueBase = ($categoryId || $search) ? $totalItemSales : ($totalNetRevenue > 0 ? $totalNetRevenue : $totalItemSales);
         $totalGrossProfit = round($revenueBase - $totalHpp, 2);
         $foodCostRatio = $revenueBase > 0 ? round(($totalHpp / $revenueBase) * 100, 1) : 0.0;
 
@@ -675,9 +841,12 @@ class ReportService
             'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
             'summary' => [
                 'total_hpp' => $totalHpp,
+                'total_item_sales' => $totalItemSales,
+                'discount_tax_diff' => $discountTaxDiff,
                 'net_revenue' => $revenueBase,
                 'gross_profit' => $totalGrossProfit,
                 'food_cost_ratio_pct' => $foodCostRatio,
+                'zero_hpp_count' => $zeroHppCount,
             ],
             'items' => $rows,
         ];
