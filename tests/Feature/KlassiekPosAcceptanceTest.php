@@ -455,14 +455,23 @@ class KlassiekPosAcceptanceTest extends TestCase
         ])->assertOk()->json();
 
         $this->assertEquals(1500000, $closeResp['excess_cash']); // 1,800,000 - 300,000
+        $this->assertEquals(1500000, $closeResp['owner_handover_cash']);
+        $this->assertEquals(300000, $closeResp['retained_drawer_float']);
+        $this->assertEquals(300000, $closeResp['drawer_balance']);
+        $this->assertTrue($closeResp['auto_transferred_to_owner']);
 
-        // SPV executes Cash Transfer of 1,500,000 from Kas Laci (1101) to Bank BCA (1103)
+        // Excess cash is automatically transferred from Kas Laci (1101) to Owner/Brankas (central_cash)
+        $centralAccount = CashBankAccount::where('account_type', 'central_cash')->firstOrFail();
+        $this->drawerAccount->refresh();
+        $this->assertEquals(300000, $this->drawerAccount->current_balance);
+
+        // Background Cash Transfer API still works (e.g. moving 1,500,000 from central_cash to Bank BCA)
         Sanctum::actingAs($this->spv);
         $this->postJson('/api/cash-bank/transfer', [
-            'from_account_id' => $this->drawerAccount->id,
+            'from_account_id' => $centralAccount->id,
             'to_account_id' => $this->bankAccount->id,
             'amount' => $closeResp['excess_cash'],
-            'description' => 'Setor kelebihan kas Shift 1',
+            'description' => 'Setor kelebihan kas Shift 1 ke Bank',
         ])->assertCreated();
 
         $this->drawerAccount->refresh();
@@ -741,5 +750,44 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->putJson("/api/shifts/{$emptyShift['id']}", ['notes' => 'Catatan baru'])->assertOk();
         $this->postJson("/api/shifts/{$emptyShift['id']}/close", ['actual_cash' => 300000])->assertOk();
         $this->deleteJson("/api/shifts/{$emptyShift['id']}")->assertOk();
+    }
+
+    public function test_simplified_payment_method_and_owner_purchase_without_explicit_account(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        // Create non-cash payment method without cash_bank_account_id -> auto-resolves to bank/owner account
+        $pmNonCash = $this->postJson('/api/master/payment-methods', [
+            'name' => 'Transfer Owner',
+            'cash_flow_type' => 'non_cash',
+            'is_active' => true,
+        ])->assertCreated()->json('payment_method');
+
+        $this->assertEquals($this->bankAccount->id, $pmNonCash['cash_bank_account_id']);
+
+        // Update payment method to cash_drawer without cash_bank_account_id -> auto-resolves to cash_drawer
+        $pmUpdated = $this->putJson("/api/master/payment-methods/{$pmNonCash['id']}", [
+            'name' => 'Tunai Cadangan',
+            'cash_flow_type' => 'cash_drawer',
+            'is_active' => true,
+        ])->assertOk()->json('payment_method');
+
+        $this->assertEquals($this->drawerAccount->id, $pmUpdated['cash_bank_account_id']);
+
+        // Create Stock In purchase funded by Dana Owner (central_transfer) without cash_bank_account_id
+        $centralAccount = CashBankAccount::where('account_type', 'central_cash')->firstOrFail();
+        $initialCentralBalance = (float) $centralAccount->current_balance;
+
+        $purchase = $this->postJson('/api/purchases', [
+            'expense_type' => 'raw_material_stock',
+            'funding_source' => 'central_transfer',
+            'items' => [
+                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 2, 'unit_cost' => 100000],
+            ],
+        ])->assertCreated()->json('purchase');
+
+        $this->assertEquals($centralAccount->id, $purchase['cash_bank_account_id']);
+        $centralAccount->refresh();
+        $this->assertEquals($initialCentralBalance - 200000, (float) $centralAccount->current_balance);
     }
 }

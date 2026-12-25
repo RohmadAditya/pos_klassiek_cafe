@@ -576,14 +576,16 @@ class MasterController extends Controller
     public function paymentMethodsStore(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'cash_bank_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+            'cash_bank_account_id' => ['nullable', 'integer', 'exists:cash_bank_accounts,id'],
             'name' => ['required', 'string', 'max:100'],
             'cash_flow_type' => ['required', 'in:cash_drawer,non_cash'],
             'is_active' => ['boolean'],
         ]);
 
+        $accountId = $validated['cash_bank_account_id'] ?? $this->resolveDefaultAccountIdForCashFlow($validated['cash_flow_type']);
+
         $pm = PaymentMethod::create([
-            'cash_bank_account_id' => $validated['cash_bank_account_id'],
+            'cash_bank_account_id' => $accountId,
             'name' => $validated['name'],
             'cash_flow_type' => $validated['cash_flow_type'],
             'is_active' => $request->boolean('is_active', true),
@@ -595,20 +597,47 @@ class MasterController extends Controller
     public function paymentMethodsUpdate(Request $request, PaymentMethod $paymentMethod): JsonResponse
     {
         $validated = $request->validate([
-            'cash_bank_account_id' => ['required', 'integer', 'exists:cash_bank_accounts,id'],
+            'cash_bank_account_id' => ['nullable', 'integer', 'exists:cash_bank_accounts,id'],
             'name' => ['required', 'string', 'max:100'],
             'cash_flow_type' => ['required', 'in:cash_drawer,non_cash'],
             'is_active' => ['boolean'],
         ]);
 
+        $accountId = $validated['cash_bank_account_id'] ?? $this->resolveDefaultAccountIdForCashFlow($validated['cash_flow_type']);
+
         $paymentMethod->update([
-            'cash_bank_account_id' => $validated['cash_bank_account_id'],
+            'cash_bank_account_id' => $accountId,
             'name' => $validated['name'],
             'cash_flow_type' => $validated['cash_flow_type'],
             'is_active' => $request->boolean('is_active', $paymentMethod->is_active),
         ]);
 
         return response()->json(['message' => 'Metode bayar diperbarui.', 'payment_method' => $paymentMethod->fresh('cashBankAccount')]);
+    }
+
+    private function resolveDefaultAccountIdForCashFlow(string $cashFlowType): int
+    {
+        if ($cashFlowType === 'cash_drawer') {
+            return CashBankAccount::where('account_type', 'cash_drawer')
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->firstOrFail()
+                ->id;
+        }
+
+        $account = CashBankAccount::where('account_type', 'bank_account')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->first()
+            ?? CashBankAccount::where('account_type', 'central_cash')
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first()
+            ?? CashBankAccount::where('is_active', true)
+                ->orderBy('id')
+                ->firstOrFail();
+
+        return $account->id;
     }
 
     public function paymentMethodsDestroy(PaymentMethod $paymentMethod): JsonResponse

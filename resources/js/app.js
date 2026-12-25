@@ -66,6 +66,9 @@ function isViewAllowed(view) {
 
 function normalizeTargetView(target) {
   if (!target || target === 'default') return defaultViewForUser(store.user);
+  if (['cashbank', 'cashbank-transfers', 'cashbank-non-cashier'].includes(target)) {
+    return defaultViewForUser(store.user);
+  }
   if (target === 'purchases') return 'purchases-stock-in';
   if (target === 'master') return 'master-products';
   if (target.startsWith('master:')) {

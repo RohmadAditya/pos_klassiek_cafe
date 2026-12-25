@@ -475,15 +475,14 @@ export async function renderMasterSectionView(container, section = 'products') {
         <div class="overflow-x-auto">
           <table id="masterPaymentMethodsTable" class="w-full text-left border-collapse">
             <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-              <th class="py-3 pl-5 pr-3">Nama Metode Bayar</th><th class="py-3 px-3">Tipe Arus Kas</th><th class="py-3 px-3">Akun Kas / Bank Tujuan</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+              <th class="py-3 pl-5 pr-3">Nama Metode Bayar</th><th class="py-3 px-3">Aliran Dana</th><th class="py-3 px-3">Status</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
             </tr></thead>
             <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
               ${items
                 .map(
                   (pm) => `<tr class="hover:bg-[#FAF6F0]">
                     <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(pm.name)}</td>
-                    <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Rekening/EDC'}</td>
-                    <td class="py-3 px-3 font-semibold text-[#B87A3D]">${escapeHtml(pm.cash_bank_account?.name || '-')}</td>
+                    <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Langsung ke Owner'}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${pm.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${pm.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
                       isOwnerOrSuper
@@ -882,8 +881,7 @@ function openPaymentMethodModal(item, accounts, onDone) {
     </div>
     <form id="mPmForm" class="p-6 space-y-3 text-xs">
       <div><label class="block font-bold mb-1">Nama Metode Bayar *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div><label class="block font-bold mb-1">Tipe Arus Kas</label><select name="cash_flow_type" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]"><option value="cash_drawer" ${item?.cash_flow_type === 'cash_drawer' ? 'selected' : ''}>Tunai — Masuk Laci Kasir</option><option value="non_cash" ${item?.cash_flow_type === 'non_cash' ? 'selected' : ''}>Non-Tunai — Rekening/EDC</option></select></div>
-      <div><label class="block font-bold mb-1">Akun Kas / Bank Tujuan *</label><select name="cash_bank_account_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${accounts.map((a) => `<option value="${a.id}" ${String(item?.cash_bank_account_id) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}</select></div>
+      <div><label class="block font-bold mb-1">Aliran Dana</label><select name="cash_flow_type" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]"><option value="cash_drawer" ${item?.cash_flow_type === 'cash_drawer' ? 'selected' : ''}>Tunai — Masuk Laci Kasir</option><option value="non_cash" ${item?.cash_flow_type === 'non_cash' ? 'selected' : ''}>Non-Tunai — Langsung ke Owner</option></select></div>
       <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
     </form>`);
@@ -897,7 +895,6 @@ function openPaymentMethodModal(item, accounts, onDone) {
           body: JSON.stringify({
             name: f.name.value.trim(),
             cash_flow_type: f.cash_flow_type.value,
-            cash_bank_account_id: Number(f.cash_bank_account_id.value),
             is_active: f.is_active.checked,
           }),
         });

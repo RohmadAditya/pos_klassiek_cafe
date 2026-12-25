@@ -38,7 +38,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         : 'Catat Operasional Non-Stock';
     const modalSubtitle = isRaw
       ? 'Pembelian bahan baku otomatis menambah stok gudang (Stock In).'
-      : 'Pengeluaran operasional non-stok tercatat langsung sebagai Beban Operasional (5201).';
+      : 'Pengeluaran operasional harian non-stok (gas, es batu, perlengkapan, dll.).';
 
     openModal(
       `
@@ -54,48 +54,20 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
           <div>
             <label class="block font-bold text-[#3E2415] mb-1">Sumber Dana</label>
             <select id="purModalFundingSelect" name="funding_source" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
-              <option value="cash_drawer" ${state.fundingSource === 'cash_drawer' ? 'selected' : ''}>Kas Laci Kasir (1101)</option>
-              ${!isKasir ? `<option value="central_transfer" ${state.fundingSource === 'central_transfer' ? 'selected' : ''}>Transfer / Kas Pusat</option>` : ''}
+              <option value="cash_drawer" ${state.fundingSource === 'cash_drawer' ? 'selected' : ''}>Kas Laci Kasir</option>
+              ${!isKasir ? `<option value="central_transfer" ${state.fundingSource === 'central_transfer' ? 'selected' : ''}>Dana Owner</option>` : ''}
             </select>
           </div>
-          ${
-            state.fundingSource === 'central_transfer'
-              ? `<div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Akun Kas / Bank</label>
-                   <select id="purModalAccountSelect" name="cash_bank_account_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
-                     ${centralAccounts
-                       .map(
-                         (a) =>
-                           `<option value="${a.id}" ${String(state.cashBankAccountId) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)} (${formatRupiah(a.current_balance)})</option>`
-                       )
-                       .join('')}
-                   </select>
-                 </div>`
-              : `<div>
-                   <label class="block font-bold text-[#3E2415] mb-1">Supplier (Opsional)</label>
-                   <select id="purModalSupplierSelect" name="supplier_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
-                     <option value="">— Belanja Umum / Langsung —</option>
-                     ${suppliers
-                       .map((s) => `<option value="${s.id}" ${String(state.supplierId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
-                       .join('')}
-                   </select>
-                 </div>`
-          }
+          <div>
+            <label class="block font-bold text-[#3E2415] mb-1">Supplier (Opsional)</label>
+            <select id="purModalSupplierSelect" name="supplier_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
+              <option value="">— Belanja Umum / Langsung —</option>
+              ${suppliers
+                .map((s) => `<option value="${s.id}" ${String(state.supplierId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
+                .join('')}
+            </select>
+          </div>
         </div>
-
-        ${
-          state.fundingSource === 'central_transfer'
-            ? `<div>
-                 <label class="block font-bold text-[#3E2415] mb-1">Supplier (Opsional)</label>
-                 <select id="purModalSupplierSelect" name="supplier_id" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none">
-                   <option value="">— Belanja Umum / Langsung —</option>
-                   ${suppliers
-                     .map((s) => `<option value="${s.id}" ${String(state.supplierId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)}</option>`)
-                     .join('')}
-                 </select>
-               </div>`
-            : ''
-        }
 
         ${
           isRaw
@@ -345,7 +317,7 @@ async function renderPurchaseSectionView(container, expenseType) {
                     <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(p.purchase_no)}</span>
                     <span class="block text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(p.purchase_date))}</span>
                   </td>
-                  <td class="py-3 px-3 text-[#6E5849]">${p.funding_source === 'cash_drawer' ? 'Kas Laci Kasir' : escapeHtml(p.cash_bank_account?.name || 'Pusat/Bank')}</td>
+                  <td class="py-3 px-3 text-[#6E5849]">${p.funding_source === 'cash_drawer' ? 'Kas Laci Kasir' : 'Dana Owner'}</td>
                   <td class="py-3 px-3">
                     ${p.supplier?.name ? `<p class="font-semibold text-[#3E2415]">${escapeHtml(p.supplier.name)}</p>` : ''}
                     ${

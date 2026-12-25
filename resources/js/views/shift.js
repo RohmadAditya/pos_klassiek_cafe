@@ -21,7 +21,7 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
     <form id="openShiftModalForm" class="p-6 space-y-4 text-xs">
       <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] flex items-center justify-between gap-2">
         <div>
-          <p class="text-[11px] text-[#6E5849] font-medium">Saldo Laci Sistem (1101)</p>
+          <p class="text-[11px] text-[#6E5849] font-medium">Saldo Laci Sistem</p>
           <p class="font-finance font-bold text-base text-[#3E2415]">${formatRupiah(drawerBalance)}</p>
         </div>
         <button type="button" id="useSystemDrawerBtn" class="px-3 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold text-[11px] shadow-xs">
@@ -190,17 +190,24 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
             method: 'POST',
             body: JSON.stringify({ actual_cash: actualCash, notes }),
           });
+          const nextDrawerBalance =
+            typeof resp.drawer_balance === 'number'
+              ? resp.drawer_balance
+              : Math.min(actualCash, Number(resp.default_drawer_float || defaultFloat));
           lastClosedSummary = {
             shift: resp.shift,
             default_drawer_float: resp.default_drawer_float,
-            excess_cash: resp.excess_cash,
-            drawer_account_id: resp.drawer_account_id,
-            transfer_destinations: resp.transfer_destinations,
+            retained_drawer_float:
+              typeof resp.retained_drawer_float === 'number'
+                ? resp.retained_drawer_float
+                : Math.min(actualCash, Number(resp.default_drawer_float || defaultFloat)),
+            excess_cash: resp.owner_handover_cash ?? resp.excess_cash ?? 0,
+            auto_transferred_to_owner: Boolean(resp.auto_transferred_to_owner),
           };
           store.activeShift = null;
-          store.drawerBalance = actualCash;
+          store.drawerBalance = nextDrawerBalance;
           await idbSet('active_shift', null);
-          await idbSet('drawer_balance', actualCash);
+          await idbSet('drawer_balance', nextDrawerBalance);
           updateTopbarStatus();
           closeModal();
           showToast(resp.message, 'success');
@@ -229,15 +236,18 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
         closed_at: new Date().toISOString(),
         status: 'closed',
       };
+      const retainedLocal = Math.min(actualCash, defaultFloat);
       lastClosedSummary = {
         shift: closedLocal,
         default_drawer_float: defaultFloat,
+        retained_drawer_float: retainedLocal,
         excess_cash: Math.max(0, actualCash - defaultFloat),
+        auto_transferred_to_owner: actualCash > defaultFloat,
       };
       store.activeShift = null;
-      store.drawerBalance = actualCash;
+      store.drawerBalance = retainedLocal;
       await idbSet('active_shift', null);
-      await idbSet('drawer_balance', actualCash);
+      await idbSet('drawer_balance', retainedLocal);
       updateTopbarStatus();
       closeModal();
       showToast('Tutup shift dicatat offline dan masuk antrean sync.', 'warning');
@@ -314,11 +324,11 @@ export async function renderShiftView(container) {
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Buka / Tutup Shift Kasir</h1>
-        <p class="text-xs text-[#6E5849]">Kendali modal laci kasir, rekonsiliasi fisik akhir shift, Z-Report 58mm, dan estafet setor kelebihan kas.</p>
+        <p class="text-xs text-[#6E5849]">Kendali modal laci kasir, rekonsiliasi fisik akhir shift, Z-Report 58mm, dan setor otomatis ke Owner.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
         <div class="px-4 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card flex items-center gap-2">
-          <span class="text-xs text-[#6E5849]">Saldo Laci (1101):</span>
+          <span class="text-xs text-[#6E5849]">Saldo Laci:</span>
           <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(drawerBalance)}</span>
         </div>
         ${
@@ -363,21 +373,20 @@ export async function renderShiftView(container) {
                <p class="text-sm font-bold text-[#15803D]">Shift ${escapeHtml(lastClosedSummary.shift.shift_code)} Ditutup</p>
                <p class="text-xs text-[#3E2415]">
                  Uang Fisik Aktual: <strong class="font-finance">${formatRupiah(lastClosedSummary.shift.actual_cash)}</strong> ·
-                 Standar Modal Tetap Laci: <strong class="font-finance">${formatRupiah(lastClosedSummary.default_drawer_float)}</strong> ·
-                 Kelebihan Kas: <strong class="font-finance">${formatRupiah(lastClosedSummary.excess_cash)}</strong>
+                 Sisa Modal Laci: <strong class="font-finance">${formatRupiah(lastClosedSummary.retained_drawer_float ?? Math.min(Number(lastClosedSummary.shift.actual_cash || 0), Number(lastClosedSummary.default_drawer_float || 300000)))}</strong> ·
+                 Setor Tunai ke Owner: <strong class="font-finance text-[#15803D]">${formatRupiah(lastClosedSummary.excess_cash || 0)}</strong>
+                 ${lastClosedSummary.excess_cash > 0 ? ' <span class="text-[#15803D] font-semibold">(otomatis tercatat)</span>' : ''}
                </p>
+               ${
+                 Number(lastClosedSummary.shift.non_cash_sales_total || 0) > 0
+                   ? `<p class="text-[11.5px] text-[#6E5849]">Penjualan Non-Tunai (QRIS/Transfer): <strong class="font-finance text-[#3E2415]">${formatRupiah(lastClosedSummary.shift.non_cash_sales_total)}</strong> (langsung masuk ke Owner)</p>`
+                   : ''
+               }
              </div>
              <div class="flex flex-wrap gap-2">
                <button id="shiftPrintLastZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#15803D]/30 text-xs font-bold text-[#3E2415]">
                  <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Z-Report 58mm
                </button>
-               ${
-                 lastClosedSummary.excess_cash > 0
-                   ? `<button id="shiftExcessTransferBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-sm">
-                        <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Setor Kelebihan Kas ke Brankas / Bank (${formatRupiah(lastClosedSummary.excess_cash)})
-                      </button>`
-                   : ''
-               }
              </div>
            </section>`
         : ''
@@ -409,7 +418,8 @@ export async function renderShiftView(container) {
                 <tr class="hover:bg-[#FAF6F0]/80">
                   <td class="py-3 pl-5 pr-3" data-order="${Date.parse(sh.opened_at) || 0}">
                     <span class="font-finance font-bold text-[#3E2415]">${escapeHtml(sh.shift_code)}</span>
-                    <span class="block text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(sh.opened_at))}</span>
+                    <span class="block text-[10.5px] text-[#6E5849] whitespace-nowrap">Buka: ${escapeHtml(formatDateTime(sh.opened_at))}</span>
+                    <span class="block text-[10.5px] whitespace-nowrap ${sh.closed_at ? 'text-[#6E5849]' : 'text-[#15803D] font-semibold'}">Tutup: ${sh.closed_at ? escapeHtml(formatDateTime(sh.closed_at)) : 'Aktif'}</span>
                   </td>
                   <td class="py-3 px-3 font-medium text-[#3E2415]">${escapeHtml(sh.user_name || '-')}</td>
                   <td class="py-3 px-3 text-right font-finance" data-order="${Number(sh.opening_cash) || 0}">${formatRupiah(sh.opening_cash)}</td>
@@ -472,20 +482,6 @@ export async function renderShiftView(container) {
       title: `Z-Report Shift ${lastClosedSummary.shift.shift_code}`,
       lines: buildShiftZReportLines(lastClosedSummary.shift, store.settings),
     });
-  });
-
-  document.getElementById('shiftExcessTransferBtn')?.addEventListener('click', () => {
-    if (!lastClosedSummary) return;
-    if (!hasRole('superadmin', 'owner', 'spv')) {
-      showToast('Pintasan setor kas hanya dapat dieksekusi oleh SPV, Owner, atau Superadmin di modul Mutasi / Setor Kas.', 'warning');
-      return;
-    }
-    store.prefillTransfer = {
-      from_account_id: lastClosedSummary.drawer_account_id || null,
-      amount: lastClosedSummary.excess_cash,
-      description: `Setor kelebihan kas akhir Shift ${lastClosedSummary.shift.shift_code}`,
-    };
-    window.KlassiekApp.navigateTo('cashbank-transfers');
   });
 
   document.getElementById('shiftHistoryTable')?.addEventListener('click', (e) => {

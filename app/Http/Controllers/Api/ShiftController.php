@@ -78,18 +78,25 @@ class ShiftController extends Controller
         $closed = $pos->closeShift($shift, $request->user(), $validated);
         $defaultFloat = (float) Setting::getValue('default_drawer_float', '300000');
         $excessCash = max(0.0, round((float) $closed->actual_cash - $defaultFloat, 2));
+        $retainedFloat = round(min((float) $closed->actual_cash, $defaultFloat), 2);
 
-        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->first();
+        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->where('is_active', true)->first();
         $destinations = CashBankAccount::whereIn('account_type', ['central_cash', 'bank_account'])
             ->where('is_active', true)
             ->orderBy('id')
             ->get();
 
         return response()->json([
-            'message' => "Shift {$closed->shift_code} berhasil ditutup.",
+            'message' => $excessCash >= 0.01
+                ? "Shift {$closed->shift_code} ditutup. Kelebihan kas Rp " . number_format($excessCash, 0, ',', '.') . " otomatis dicatat sebagai setoran ke Owner."
+                : "Shift {$closed->shift_code} berhasil ditutup.",
             'shift' => $this->formatShift($closed, $pos),
             'default_drawer_float' => $defaultFloat,
+            'retained_drawer_float' => $retainedFloat,
             'excess_cash' => $excessCash,
+            'owner_handover_cash' => $excessCash,
+            'auto_transferred_to_owner' => $excessCash >= 0.01 && $destinations->isNotEmpty(),
+            'drawer_balance' => $drawerAccount ? (float) $drawerAccount->current_balance : $retainedFloat,
             'drawer_account_id' => $drawerAccount?->id,
             'transfer_destinations' => $destinations,
         ]);

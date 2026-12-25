@@ -16,22 +16,8 @@ const REPORT_CARDS = [
   {
     id: 'profit-loss',
     title: 'Laporan Laba Rugi Usaha',
-    desc: 'Ringkasan omzet bersih, modal menu terjual, biaya operasional harian, hingga laba bersih kafe.',
+    desc: 'Ringkasan omzet bersih, modal menu terjual (HPP), belanja operasional harian, hingga laba bersih kafe.',
     icon: 'trending-up',
-    restricted: true,
-  },
-  {
-    id: 'cash-flow',
-    title: 'Laporan Arus Kas (Uang Masuk & Keluar)',
-    desc: 'Rincian uang masuk & keluar di Laci Kasir Tunai maupun Rekening Bank/Brankas, termasuk setor kas.',
-    icon: 'wallet',
-    restricted: false,
-  },
-  {
-    id: 'general-ledger',
-    title: 'Rincian Transaksi Buku Besar',
-    desc: 'Catatan jurnal akuntansi otomatis seluruh transaksi beserta kategori akun & saldo berjalan.',
-    icon: 'clipboard-list',
     restricted: true,
   },
   {
@@ -71,7 +57,7 @@ export async function renderReportsView(container) {
   if (!store.reportType || store.reportType === 'grid') {
     container.innerHTML = `
       <section class="animate-fade-up">
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Pusat Laporan Keuangan & Operasional</h1>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Pusat Laporan Operasional &amp; Penjualan</h1>
         <p class="text-xs text-[#6E5849] mt-0.5">Pilih kartu laporan di bawah ini untuk membuka rincian interaktif, ekspor CSV, atau cetak PDF.</p>
       </section>
 
@@ -209,15 +195,13 @@ export async function renderReportsView(container) {
             <div class="flex justify-between py-2 bg-[#F3ECE1] px-3 rounded-xl font-bold text-[#3E2415]"><span>Omzet Penjualan Bersih</span><span class="font-finance">${formatRupiah(d.net_sales)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Modal Pokok Menu &amp; Add-On Terjual (HPP)</span><span class="font-finance">-${formatRupiah(d.total_cogs)}</span></div>
             <div class="flex justify-between py-2 bg-[#DCFCE7] px-3 rounded-xl font-bold text-[#15803D]"><span>Laba Kotor</span><span class="font-finance">${formatRupiah(d.gross_profit)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(+) Pemasukan Lain-Lain</span><span class="font-finance">${formatRupiah(d.other_income)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Belanja Operasional Harian (Gas, Es, dll.)</span><span class="font-finance">-${formatRupiah(d.petty_cash_expenses)}</span></div>
-            <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60 text-[#B91C1C]"><span>(-) Biaya Gaji, Listrik, Sewa &amp; Umum</span><span class="font-finance">-${formatRupiah(d.utility_salary_rent)}</span></div>
             <div class="flex justify-between py-1.5 border-b border-[#E5DACB]/60"><span>(-/+) Selisih Uang Laci &amp; Selisih Stok Gudang</span><span class="font-finance">${formatRupiah(-d.inventory_and_shift_variance)}</span></div>
             <div class="flex justify-between py-3 bg-[#3E2415] text-[#FAF6F0] px-4 rounded-xl text-sm font-bold">
-              <span>Laba Bersih Usaha</span>
+              <span>Laba Bersih Operasional</span>
               <span class="font-finance text-[#B87A3D]">${formatRupiah(d.net_operating_profit)}</span>
             </div>
-            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Belanja stok bahan baku yang masih di gudang, pindah dana antar rekening, dan penarikan profit pribadi pemilik (Prive) tidak mengurangi Laba Bersih Usaha.</p>
+            <p class="text-[11px] text-[#6E5849] pt-1">Catatan: Belanja stok bahan baku yang masih di gudang tidak mengurangi Laba Bersih Operasional (modal bahan dihitung otomatis melalui HPP saat menu terjual).</p>
           </div>
         </div>`;
     } else if (store.reportType === 'cash-flow') {

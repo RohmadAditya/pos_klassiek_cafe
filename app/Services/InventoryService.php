@@ -51,7 +51,8 @@ class InventoryService
                 $accountId = $data['cash_bank_account_id'] ?? null;
                 $sourceAccount = $accountId
                     ? CashBankAccount::lockForUpdate()->findOrFail($accountId)
-                    : CashBankAccount::lockForUpdate()->whereIn('account_type', ['central_cash', 'bank_account'])->firstOrFail();
+                    : (CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
+                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail());
             }
 
             $preparedItems = [];
@@ -455,10 +456,12 @@ class InventoryService
                     ->where('is_active', true)
                     ->firstOrFail();
             } else {
-                $accountId = $data['cash_bank_account_id'] ?? $locked->cash_bank_account_id;
+                $accountId = $data['cash_bank_account_id']
+                    ?? ($locked->funding_source === 'central_transfer' ? $locked->cash_bank_account_id : null);
                 $sourceAccount = $accountId
                     ? CashBankAccount::lockForUpdate()->findOrFail($accountId)
-                    : CashBankAccount::lockForUpdate()->whereIn('account_type', ['central_cash', 'bank_account'])->firstOrFail();
+                    : (CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
+                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail());
             }
 
             $preparedItems = [];

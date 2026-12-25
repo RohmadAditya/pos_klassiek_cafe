@@ -191,19 +191,6 @@ export function getNavGroupsForRole() {
   groups.push({ key: 'logistics', title: 'Logistik & Inventori', items: logItems });
 
   if (hasRole('superadmin', 'owner', 'spv')) {
-    const finItems = [
-      { id: 'cashbank', label: 'Rekening Kas & Bank', icon: 'wallet' },
-      { id: 'cashbank-transfers', label: 'Mutasi / Setor Kas', icon: 'arrow-left-right' },
-    ];
-    if (hasRole('superadmin', 'owner')) {
-      finItems.push({ id: 'cashbank-non-cashier', label: 'Transaksi Kas Non-Kasir', icon: 'receipt-text' });
-    }
-    groups.push({
-      key: 'finance',
-      title: 'Keuangan',
-      items: finItems,
-    });
-
     groups.push({
       key: 'master',
       title: 'Data Master',

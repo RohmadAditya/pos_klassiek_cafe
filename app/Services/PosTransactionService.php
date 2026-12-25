@@ -25,7 +25,8 @@ class PosTransactionService
         private readonly AccountingLedgerService $ledger,
         private readonly VoidPinService $voidPin,
         private readonly AuditLogService $auditLog,
-        private readonly RecipeService $recipes
+        private readonly RecipeService $recipes,
+        private readonly CashBankService $cashBank
     ) {}
 
     public function getDrawerAccount(): CashBankAccount
@@ -96,15 +97,40 @@ class PosTransactionService
                 'status' => 'closed',
             ]);
 
-            if (abs($discrepancy) >= 0.01) {
-                $drawerAccount = CashBankAccount::lockForUpdate()
-                    ->where('account_type', 'cash_drawer')
-                    ->firstOrFail();
+            $drawerAccount = CashBankAccount::lockForUpdate()
+                ->where('account_type', 'cash_drawer')
+                ->where('is_active', true)
+                ->first();
 
+            if (abs($discrepancy) >= 0.01 && $drawerAccount) {
                 $drawerAccount->current_balance = round((float) $drawerAccount->current_balance + $discrepancy, 2);
                 $drawerAccount->save();
 
                 $this->ledger->recordShiftDiscrepancy($lockedShift, $drawerAccount);
+            }
+
+            // Otomatis setor kelebihan kas di atas Modal Tetap Laci ke akun Owner
+            $defaultFloat = (float) Setting::getValue('default_drawer_float', '300000');
+            $excessCash = max(0.0, round($actualCash - $defaultFloat, 2));
+            if ($excessCash >= 0.01 && $drawerAccount) {
+                $ownerAccount = CashBankAccount::where('account_type', 'central_cash')
+                    ->where('is_active', true)
+                    ->orderBy('id')
+                    ->first()
+                    ?? CashBankAccount::where('account_type', 'bank_account')
+                        ->where('is_active', true)
+                        ->orderBy('id')
+                        ->first();
+
+                if ($ownerAccount && $ownerAccount->id !== $drawerAccount->id) {
+                    $this->cashBank->transfer($actor, [
+                        'from_account_id' => $drawerAccount->id,
+                        'to_account_id' => $ownerAccount->id,
+                        'amount' => $excessCash,
+                        'trx_date' => $closedAt->toIso8601String(),
+                        'description' => "Setor otomatis hasil penjualan Shift {$lockedShift->shift_code} ke Owner",
+                    ]);
+                }
             }
 
             return $lockedShift->fresh('user');

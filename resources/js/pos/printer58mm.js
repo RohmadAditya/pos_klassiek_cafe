@@ -218,6 +218,15 @@ export function buildShiftZReportLines(shift, settings = {}) {
   push(padPair('Target Fisik', formatRupiah(shift.expected_cash)), true);
   push(padPair('Fisik Aktual', formatRupiah(shift.actual_cash || 0)), true);
   push(padPair('Selisih Kas', formatRupiah(shift.discrepancy || 0)), true);
+  if (shift.status === 'closed' && shift.actual_cash !== null && shift.actual_cash !== undefined) {
+    const defaultFloat = Number(settings.default_drawer_float || 300000);
+    const actualCash = Number(shift.actual_cash || 0);
+    const retainedFloat = Math.min(actualCash, defaultFloat);
+    const ownerHandover = Math.max(0, actualCash - defaultFloat);
+    push(SEP);
+    push(padPair('Sisa Modal Laci', formatRupiah(retainedFloat)));
+    push(padPair('Setor ke Owner', formatRupiah(ownerHandover)), true);
+  }
   if (shift.notes) {
     push(SEP);
     wrapText('Catatan: ' + shift.notes).forEach((l) => push(l));
