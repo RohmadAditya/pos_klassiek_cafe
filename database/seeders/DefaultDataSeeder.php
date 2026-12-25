@@ -147,225 +147,138 @@ class DefaultDataSeeder extends Seeder
         ]);
 
         // 5. Categories
-        $catKopi = Category::updateOrCreate(['name' => 'Kopi Klassiek'], ['badge_color' => '#3E2415', 'sort_order' => 1]);
-        $catTrad = Category::updateOrCreate(['name' => 'Minuman Tradisional'], ['badge_color' => '#B87A3D', 'sort_order' => 2]);
+        $catKopiPanas = Category::updateOrCreate(['name' => 'Kopi Panas'], ['badge_color' => '#3E2415', 'sort_order' => 1]);
+        $catKopiDingin = Category::updateOrCreate(['name' => 'Es Kopi Susu'], ['badge_color' => '#6E4528', 'sort_order' => 2]);
         $catNonKopi = Category::updateOrCreate(['name' => 'Teh & Non-Kopi'], ['badge_color' => '#6E5849', 'sort_order' => 3]);
-        $catFood = Category::updateOrCreate(['name' => 'Pastry & Kudapan'], ['badge_color' => '#9E652E', 'sort_order' => 4]);
+        $catRoti = Category::updateOrCreate(['name' => 'Roti Bakar'], ['badge_color' => '#9E652E', 'sort_order' => 4]);
 
-        // 6. Products
+        // 6. Products (13 Menu dari Excel Buku Resep Klassiek Cafe)
         $productsData = [
-            ['category_id' => $catKopi->id, 'sku' => 'KLS-KOPI-01', 'name' => 'Kopi Susu Klassiek', 'hpp_price' => 8500, 'price' => 20000, 'has_variants' => true],
-            ['category_id' => $catKopi->id, 'sku' => 'KLS-KOPI-02', 'name' => 'Espresso Double Klassiek', 'hpp_price' => 5500, 'price' => 16000, 'has_variants' => true],
-            ['category_id' => $catKopi->id, 'sku' => 'KLS-KOPI-03', 'name' => 'Cappuccino Heritage', 'hpp_price' => 9500, 'price' => 24000, 'has_variants' => true],
-            ['category_id' => $catKopi->id, 'sku' => 'KLS-KOPI-04', 'name' => 'V60 Single Origin', 'hpp_price' => 10000, 'price' => 26000, 'has_variants' => true],
-            ['category_id' => $catTrad->id, 'sku' => 'KLS-TRAD-01', 'name' => 'Wedang Jahe Klassiek', 'hpp_price' => 5000, 'price' => 18000, 'has_variants' => true],
-            ['category_id' => $catTrad->id, 'sku' => 'KLS-TRAD-02', 'name' => 'Wedang Uwuh Keraton', 'hpp_price' => 6000, 'price' => 19000, 'has_variants' => true],
-            ['category_id' => $catTrad->id, 'sku' => 'KLS-TRAD-03', 'name' => 'Bajigur Gula Aren', 'hpp_price' => 6500, 'price' => 20000, 'has_variants' => true],
-            ['category_id' => $catNonKopi->id, 'sku' => 'KLS-NON-01', 'name' => 'Matcha Latte Uji', 'hpp_price' => 11000, 'price' => 26000, 'has_variants' => true],
-            ['category_id' => $catNonKopi->id, 'sku' => 'KLS-NON-02', 'name' => 'Teh Tarik Rempah', 'hpp_price' => 6000, 'price' => 18000, 'has_variants' => true],
-            ['category_id' => $catFood->id, 'sku' => 'KLS-FOOD-01', 'name' => 'Butter Croissant Klassiek', 'hpp_price' => 11000, 'price' => 25000, 'has_variants' => false],
-            ['category_id' => $catFood->id, 'sku' => 'KLS-FOOD-02', 'name' => 'Pisang Goreng Gula Aren', 'hpp_price' => 7500, 'price' => 21000, 'has_variants' => false],
-            ['category_id' => $catFood->id, 'sku' => 'KLS-FOOD-03', 'name' => 'Singkong Keju Rempah', 'hpp_price' => 6500, 'price' => 18000, 'has_variants' => false],
+            ['category_id' => $catKopiPanas->id, 'sku' => 'KLS-KP-01', 'name' => 'Kopi Tubruk Klassiek', 'hpp_price' => 3000, 'price' => 12000, 'has_variants' => false],
+            ['category_id' => $catKopiPanas->id, 'sku' => 'KLS-KP-02', 'name' => 'Kopi Tubruk Susu Klassiek', 'hpp_price' => 3500, 'price' => 15000, 'has_variants' => false],
+            ['category_id' => $catKopiPanas->id, 'sku' => 'KLS-KP-03', 'name' => 'Vietnam Drip', 'hpp_price' => 4500, 'price' => 16000, 'has_variants' => false],
+            ['category_id' => $catKopiDingin->id, 'sku' => 'KLS-EK-01', 'name' => 'Es Kopi Susu Gula Aren', 'hpp_price' => 7000, 'price' => 18000, 'has_variants' => false],
+            ['category_id' => $catKopiDingin->id, 'sku' => 'KLS-EK-02', 'name' => 'Es Kopi Susu Butterscotch', 'hpp_price' => 8000, 'price' => 20000, 'has_variants' => false],
+            ['category_id' => $catKopiDingin->id, 'sku' => 'KLS-EK-03', 'name' => 'Es Kopi Susu Salted Caramel', 'hpp_price' => 8000, 'price' => 20000, 'has_variants' => false],
+            ['category_id' => $catKopiDingin->id, 'sku' => 'KLS-EK-04', 'name' => 'Es Kopi Susu', 'hpp_price' => 6500, 'price' => 17000, 'has_variants' => false],
+            ['category_id' => $catNonKopi->id, 'sku' => 'KLS-NK-01', 'name' => 'Es Teh Jumbo', 'hpp_price' => 2500, 'price' => 8000, 'has_variants' => false],
+            ['category_id' => $catNonKopi->id, 'sku' => 'KLS-NK-02', 'name' => 'Matcha Latte', 'hpp_price' => 9500, 'price' => 22000, 'has_variants' => false],
+            ['category_id' => $catNonKopi->id, 'sku' => 'KLS-NK-03', 'name' => 'Coklat Klasziek', 'hpp_price' => 5500, 'price' => 16000, 'has_variants' => false],
+            ['category_id' => $catRoti->id, 'sku' => 'KLS-RB-01', 'name' => 'Roti Bakar Coklat', 'hpp_price' => 6000, 'price' => 15000, 'has_variants' => false],
+            ['category_id' => $catRoti->id, 'sku' => 'KLS-RB-02', 'name' => 'Roti Bakar Keju', 'hpp_price' => 7000, 'price' => 16000, 'has_variants' => false],
+            ['category_id' => $catRoti->id, 'sku' => 'KLS-RB-03', 'name' => 'Roti Bakar Srikaya', 'hpp_price' => 6500, 'price' => 15000, 'has_variants' => false],
         ];
         $createdProducts = [];
         foreach ($productsData as $p) {
             $createdProducts[$p['sku']] = Product::updateOrCreate(['sku' => $p['sku']], array_merge($p, ['is_available' => true]));
         }
 
-        // 7. Add-Ons
-        $addonEspresso = ProductAddon::updateOrCreate(['name' => 'Extra Espresso'], ['hpp_price' => 2500, 'sell_price' => 6000, 'is_active' => true]);
-        $addonOatMilk = ProductAddon::updateOrCreate(['name' => 'Oat Milk'], ['hpp_price' => 4000, 'sell_price' => 8000, 'is_active' => true]);
-        ProductAddon::updateOrCreate(['name' => 'Caramel Drizzle'], ['hpp_price' => 1500, 'sell_price' => 4000, 'is_active' => true]);
-        $addonAren = ProductAddon::updateOrCreate(['name' => 'Gula Aren Tambahan'], ['hpp_price' => 1200, 'sell_price' => 3500, 'is_active' => true]);
+        // 7. Raw Materials (19 Bahan Baku dari Excel Buku Resep Klassiek Cafe)
+        $rawBijiKopi = RawMaterial::updateOrCreate(['code' => 'BHN-001'], ['name' => 'Biji Kopi', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 145]);
+        $rawGulaPasir = RawMaterial::updateOrCreate(['code' => 'BHN-002'], ['name' => 'Gula Pasir', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 18]);
+        $rawAirPanas = RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Air Panas', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1]);
+        $rawAirBiasa = RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Air Biasa', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1]);
+        $rawSkm = RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Susu SKM', 'unit' => 'gram', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 35]);
+        $rawEspresso = RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Espresso', 'unit' => 'ml', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 90]);
+        $rawSusuUht = RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Susu UHT Full Cream', 'unit' => 'ml', 'current_stock' => 10000, 'min_stock' => 2000, 'last_buy_price' => 20]);
+        $rawSirupAren = RawMaterial::updateOrCreate(['code' => 'BHN-008'], ['name' => 'Sirup Gula Aren', 'unit' => 'ml', 'current_stock' => 2000, 'min_stock' => 500, 'last_buy_price' => 45]);
+        $rawEsBatu = RawMaterial::updateOrCreate(['code' => 'BHN-009'], ['name' => 'Es Batu', 'unit' => 'gram', 'current_stock' => 15000, 'min_stock' => 3000, 'last_buy_price' => 5]);
+        $rawTehHitam = RawMaterial::updateOrCreate(['code' => 'BHN-010'], ['name' => 'Teh Hitam Seduh Pekat', 'unit' => 'ml', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 10]);
+        $rawSirupButter = RawMaterial::updateOrCreate(['code' => 'BHN-011'], ['name' => 'Sirup Butterscotch', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110]);
+        $rawSirupCaramel = RawMaterial::updateOrCreate(['code' => 'BHN-012'], ['name' => 'Sirup Salted Caramel', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110]);
+        $rawMatcha = RawMaterial::updateOrCreate(['code' => 'BHN-013'], ['name' => 'Powder Matcha', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 250]);
+        $rawCoklat = RawMaterial::updateOrCreate(['code' => 'BHN-014'], ['name' => 'Powder Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 150]);
+        $rawMeses = RawMaterial::updateOrCreate(['code' => 'BHN-015'], ['name' => 'Meses Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 80]);
+        $rawRoti = RawMaterial::updateOrCreate(['code' => 'BHN-016'], ['name' => 'Roti', 'unit' => 'pcs', 'current_stock' => 100, 'min_stock' => 20, 'last_buy_price' => 2500]);
+        $rawMentega = RawMaterial::updateOrCreate(['code' => 'BHN-017'], ['name' => 'Mentega', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 60]);
+        $rawKeju = RawMaterial::updateOrCreate(['code' => 'BHN-018'], ['name' => 'Keju Balok', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 120]);
+        $rawSrikaya = RawMaterial::updateOrCreate(['code' => 'BHN-019'], ['name' => 'Selai Srikaya', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 75]);
 
-        // 8. Raw Materials
-        $rawKop = RawMaterial::updateOrCreate(['code' => 'BHN-001'], ['name' => 'Biji Kopi House Blend', 'unit' => 'kg', 'current_stock' => 12.5, 'min_stock' => 3, 'last_buy_price' => 145000]);
-        $rawSusu = RawMaterial::updateOrCreate(['code' => 'BHN-002'], ['name' => 'Susu UHT Full Cream', 'unit' => 'ml', 'current_stock' => 20000, 'min_stock' => 5000, 'last_buy_price' => 18]);
-        $rawOat = RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Oat Milk Barista', 'unit' => 'ml', 'current_stock' => 6000, 'min_stock' => 2000, 'last_buy_price' => 42]);
-        $rawAren = RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Gula Aren Cair Organik', 'unit' => 'ml', 'current_stock' => 4500, 'min_stock' => 1500, 'last_buy_price' => 25]);
-        $rawJahe = RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Jahe Merah Segar', 'unit' => 'gram', 'current_stock' => 3500, 'min_stock' => 1000, 'last_buy_price' => 45]);
-        $rawMatcha = RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Bubuk Matcha Premium', 'unit' => 'gram', 'current_stock' => 600, 'min_stock' => 200, 'last_buy_price' => 650]);
-        $rawCup = RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Cup & Lid 12oz Klassiek', 'unit' => 'pcs', 'current_stock' => 420, 'min_stock' => 100, 'last_buy_price' => 850]);
-
-        // 8b. Default Recipes (BOM) — only seed if owner has no recipe yet so manual edits persist
+        // 8. Recipes (BOM) sesuai Excel Buku Resep Klassiek Cafe
         $recipeService = app(\App\Services\RecipeService::class);
         $productRecipes = [
-            'KLS-KOPI-01' => [
-                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawSusu->id, 'qty' => 150, 'unit' => 'ml', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawAren->id, 'qty' => 25, 'unit' => 'ml', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            'KLS-KP-01' => [
+                ['raw_material_id' => $rawBijiKopi->id, 'qty' => 10, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Grinder ukuran gilingan 2'],
+                ['raw_material_id' => $rawGulaPasir->id, 'qty' => 20, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all', 'notes' => 'Excel: 100 gram'],
             ],
-            'KLS-KOPI-02' => [
-                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            'KLS-KP-02' => [
+                ['raw_material_id' => $rawBijiKopi->id, 'qty' => 10, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Grinder ukuran gilingan 2'],
+                ['raw_material_id' => $rawSkm->id, 'qty' => 15, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawGulaPasir->id, 'qty' => 10, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all', 'notes' => 'Excel: 100 gram'],
             ],
-            'KLS-KOPI-03' => [
-                ['raw_material_id' => $rawKop->id, 'qty' => 18, 'unit' => 'gram', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawSusu->id, 'qty' => 160, 'unit' => 'ml', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            'KLS-EK-01' => [
+                ['raw_material_id' => $rawEspresso->id, 'qty' => 30, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSirupAren->id, 'qty' => 20, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
             ],
-            'KLS-KOPI-04' => [
-                ['raw_material_id' => $rawKop->id, 'qty' => 15, 'unit' => 'gram', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            'KLS-NK-01' => [
+                ['raw_material_id' => $rawTehHitam->id, 'qty' => 150, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawGulaPasir->id, 'qty' => 35, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Excel: 35 ml'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 25, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirBiasa->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all'],
             ],
-            'KLS-TRAD-01' => [
-                ['raw_material_id' => $rawJahe->id, 'qty' => 40, 'unit' => 'gram', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawAren->id, 'qty' => 25, 'unit' => 'ml', 'variant_temperature' => 'all'],
+            'KLS-EK-02' => [
+                ['raw_material_id' => $rawEspresso->id, 'qty' => 30, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSirupButter->id, 'qty' => 20, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
             ],
-            'KLS-NON-01' => [
-                ['raw_material_id' => $rawMatcha->id, 'qty' => 8, 'unit' => 'gram', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawSusu->id, 'qty' => 180, 'unit' => 'ml', 'variant_temperature' => 'all'],
-                ['raw_material_id' => $rawCup->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'ice'],
+            'KLS-EK-03' => [
+                ['raw_material_id' => $rawEspresso->id, 'qty' => 30, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 100, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSirupCaramel->id, 'qty' => 20, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+            'KLS-EK-04' => [
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 110, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSkm->id, 'qty' => 8, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEspresso->id, 'qty' => 45, 'unit' => 'ml', 'variant_temperature' => 'all', 'notes' => 'Excel: 45 gram'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+            'KLS-KP-03' => [
+                ['raw_material_id' => $rawBijiKopi->id, 'qty' => 15, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Grinder grind size 3'],
+                ['raw_material_id' => $rawSkm->id, 'qty' => 30, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 140, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawGulaPasir->id, 'qty' => 25, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Pisah tempat kecil'],
+            ],
+            'KLS-NK-02' => [
+                ['raw_material_id' => $rawMatcha->id, 'qty' => 30, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 60, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirBiasa->id, 'qty' => 60, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 40, 'unit' => 'ml', 'variant_temperature' => 'all', 'notes' => 'Excel: 40 gram'],
+            ],
+            'KLS-NK-03' => [
+                ['raw_material_id' => $rawCoklat->id, 'qty' => 9, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawGulaPasir->id, 'qty' => 23, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSkm->id, 'qty' => 17, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawAirPanas->id, 'qty' => 150, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawSusuUht->id, 'qty' => 50, 'unit' => 'ml', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawEsBatu->id, 'qty' => 150, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+            'KLS-RB-01' => [
+                ['raw_material_id' => $rawMeses->id, 'qty' => 30, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawRoti->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawMentega->id, 'qty' => 5, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Secukupnya'],
+            ],
+            'KLS-RB-02' => [
+                ['raw_material_id' => $rawKeju->id, 'qty' => 30, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawRoti->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawMentega->id, 'qty' => 5, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Secukupnya'],
+            ],
+            'KLS-RB-03' => [
+                ['raw_material_id' => $rawSrikaya->id, 'qty' => 40, 'unit' => 'gram', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawRoti->id, 'qty' => 1, 'unit' => 'pcs', 'variant_temperature' => 'all'],
+                ['raw_material_id' => $rawMentega->id, 'qty' => 5, 'unit' => 'gram', 'variant_temperature' => 'all', 'notes' => 'Secukupnya'],
             ],
         ];
         foreach ($productRecipes as $sku => $lines) {
             if (isset($createdProducts[$sku]) && $createdProducts[$sku]->recipeItems()->count() === 0) {
                 $recipeService->saveRecipe($createdProducts[$sku], $lines);
-            }
-        }
-
-        $addonRecipes = [
-            [$addonEspresso, [['raw_material_id' => $rawKop->id, 'qty' => 9, 'unit' => 'gram', 'variant_temperature' => 'all']]],
-            [$addonOatMilk, [['raw_material_id' => $rawOat->id, 'qty' => 120, 'unit' => 'ml', 'variant_temperature' => 'all']]],
-            [$addonAren, [['raw_material_id' => $rawAren->id, 'qty' => 20, 'unit' => 'ml', 'variant_temperature' => 'all']]],
-        ];
-        foreach ($addonRecipes as [$addon, $lines]) {
-            if ($addon->recipeItems()->count() === 0) {
-                $recipeService->saveRecipe($addon, $lines);
-            }
-        }
-
-        // 9. Promos
-        Promo::updateOrCreate(['code' => 'KLASSIEK10'], [
-            'name' => 'Diskon Heritage 10%',
-            'discount_type' => 'percentage',
-            'discount_value' => 10,
-            'min_purchase' => 50000,
-            'valid_from' => now()->subDays(10)->toDateString(),
-            'valid_until' => now()->addMonths(3)->toDateString(),
-            'is_active' => true,
-        ]);
-        Promo::updateOrCreate(['code' => 'NGOPI5K'], [
-            'name' => 'Potongan Sore Rp 5.000',
-            'discount_type' => 'fixed',
-            'discount_value' => 5000,
-            'min_purchase' => 35000,
-            'valid_from' => now()->subDays(10)->toDateString(),
-            'valid_until' => now()->addMonths(3)->toDateString(),
-            'is_active' => true,
-        ]);
-
-        // 10. Suppliers
-        $supRoastery = Supplier::updateOrCreate(['name' => 'Roastery Nusantara'], [
-            'phone' => '0812-2700-1122',
-            'address' => 'Jl. Kaliurang KM 7, Sleman',
-            'supply_category' => 'Biji Kopi & Teh',
-        ]);
-        Supplier::updateOrCreate(['name' => 'Dairy Fresh Indo'], [
-            'phone' => '0813-9001-4455',
-            'address' => 'Kawasan Industri Ringroad Selatan',
-            'supply_category' => 'Susu & Oat Milk',
-        ]);
-        Supplier::updateOrCreate(['name' => 'Pasar Rempah Heritage'], [
-            'phone' => '0856-4300-9988',
-            'address' => 'Pasar Beringharjo Blok B',
-            'supply_category' => 'Jahe, Gula Aren & Rempah',
-        ]);
-
-        // 11. Sample historical transactions (only if no sales exist yet) so dashboard & reports show rich real data
-        if (\App\Models\Sale::count() === 0) {
-            $pos = app(PosTransactionService::class);
-            $inv = app(InventoryService::class);
-            $cb = app(CashBankService::class);
-
-            $yesterday = now()->subDay();
-            $shift = $pos->openShift($kasir, [
-                'client_uuid' => Str::uuid()->toString(),
-                'shift_code' => 'S01',
-                'opened_at' => $yesterday->copy()->setTime(8, 0),
-                'opening_cash' => 300000,
-                'notes' => 'Shift pagi contoh awal sistem',
-            ]);
-
-            $pos->createSale($kasir, [
-                'client_uuid' => Str::uuid()->toString(),
-                'shift_id' => $shift->id,
-                'order_type' => 'dine_in',
-                'table_no' => '02',
-                'customer_name' => 'Rina',
-                'payment_method_id' => $pmTunai->id,
-                'paid_amount' => 100000,
-                'created_at' => $yesterday->copy()->setTime(10, 15),
-                'items' => [
-                    [
-                        'product_id' => $createdProducts['KLS-KOPI-01']->id,
-                        'qty' => 2,
-                        'temperature' => 'Iced',
-                        'sugar' => 'Less Sugar',
-                        'addon_ids' => [$addonOatMilk->id],
-                    ],
-                    [
-                        'product_id' => $createdProducts['KLS-FOOD-01']->id,
-                        'qty' => 1,
-                    ],
-                ],
-            ]);
-
-            $pos->createSale($kasir, [
-                'client_uuid' => Str::uuid()->toString(),
-                'shift_id' => $shift->id,
-                'order_type' => 'takeaway',
-                'customer_name' => 'Andi',
-                'payment_method_id' => $pmQris->id,
-                'paid_amount' => 62000,
-                'created_at' => $yesterday->copy()->setTime(13, 30),
-                'items' => [
-                    [
-                        'product_id' => $createdProducts['KLS-TRAD-01']->id,
-                        'qty' => 2,
-                        'temperature' => 'Hot',
-                        'sugar' => 'Normal',
-                    ],
-                    [
-                        'product_id' => $createdProducts['KLS-KOPI-03']->id,
-                        'qty' => 1,
-                        'temperature' => 'Hot',
-                        'sugar' => 'Normal',
-                        'addon_ids' => [$addonEspresso->id],
-                    ],
-                ],
-            ]);
-
-            $inv->createPurchase($spv, [
-                'supplier_id' => $supRoastery->id,
-                'shift_id' => $shift->id,
-                'expense_type' => 'raw_material_stock',
-                'funding_source' => 'central_transfer',
-                'cash_bank_account_id' => $bankAccount->id,
-                'purchase_date' => $yesterday->copy()->setTime(14, 0),
-                'expense_notes' => 'Restok mingguan biji kopi',
-                'items' => [
-                    ['raw_material_id' => $rawKop->id, 'qty' => 2, 'unit_cost' => 145000],
-                ],
-            ]);
-
-            $expectedClose = $pos->computeExpectedCash($shift);
-            $closedShift = $pos->closeShift($shift, $kasir, [
-                'actual_cash' => $expectedClose,
-                'closed_at' => $yesterday->copy()->setTime(17, 0),
-                'notes' => 'Tutup shift contoh pas sesuai sistem',
-            ]);
-
-            // Transfer excess cash back to Bank so Drawer (1101) stays cleanly at default Rp 300.000 float
-            $excess = round((float) $closedShift->actual_cash - 300000, 2);
-            if ($excess > 0) {
-                $cb->transfer($spv, [
-                    'from_account_id' => $drawerAccount->id,
-                    'to_account_id' => $bankAccount->id,
-                    'amount' => $excess,
-                    'trx_date' => $yesterday->copy()->setTime(17, 15),
-                    'description' => 'Setor kelebihan kas shift kemarin ke Bank BCA',
-                ]);
             }
         }
     }
