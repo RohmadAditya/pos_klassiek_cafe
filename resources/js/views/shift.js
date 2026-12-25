@@ -10,6 +10,10 @@ import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils
 let lastClosedSummary = null;
 let lastShiftsList = [];
 
+function getNonCashBreakdown(shift) {
+  return (shift?.payment_method_breakdown || []).filter((pm) => pm.cash_flow_type === 'non_cash' && Number(pm.total) > 0);
+}
+
 function openShiftModal(drawerBalance, defaultFloat, onDone) {
   openModal(`
     <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
@@ -159,6 +163,14 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
           <span>Penjualan Non-Tunai (QRIS/Bank)</span>
           <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.non_cash_sales_total || 0)}</span>
         </div>
+        ${getNonCashBreakdown(active)
+          .map(
+            (pm) => `<div class="flex justify-between pl-4 text-[11px] text-[#6E5849]/90">
+                       <span>↳ ${escapeHtml(pm.name)} (${pm.trx_count || 0}x)</span>
+                       <span class="font-finance">${formatRupiah(pm.total)}</span>
+                     </div>`
+          )
+          .join('')}
         <div class="flex justify-between text-[#6E5849]">
           <span>Stock In / Operasional Harian dari Laci</span>
           <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
@@ -520,6 +532,20 @@ export async function renderShiftView(container) {
                }
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Kas Laci Sistem</span><span class="font-finance font-bold text-base text-[#B87A3D]">${formatRupiah(active.expected_cash)}</span></div>
              </div>
+             ${
+               getNonCashBreakdown(active).length > 0
+                 ? `<div class="w-full pt-3 mt-1 border-t border-white/10 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span class="text-[#E5DACB]/70 font-medium">Rincian Non-Tunai:</span>
+                      ${getNonCashBreakdown(active)
+                        .map(
+                          (pm) => `<span class="px-2.5 py-1 rounded-lg bg-white/10 text-[#FAF6F0] font-medium">
+                                     ${escapeHtml(pm.name)} (${pm.trx_count || 0}x): <strong class="font-finance">${formatRupiah(pm.total)}</strong>
+                                   </span>`
+                        )
+                        .join('')}
+                    </div>`
+                 : ''
+             }
            </section>
            ${
              Array.isArray(active.cash_adjustments) && active.cash_adjustments.length > 0
@@ -569,7 +595,17 @@ export async function renderShiftView(container) {
                </p>
                ${
                  Number(lastClosedSummary.shift.non_cash_sales_total || 0) > 0
-                   ? `<p class="text-[11.5px] text-[#6E5849]">Penjualan Non-Tunai (QRIS/Transfer): <strong class="font-finance text-[#3E2415]">${formatRupiah(lastClosedSummary.shift.non_cash_sales_total)}</strong> (langsung masuk ke Owner)</p>`
+                   ? `<p class="text-[11.5px] text-[#6E5849]">
+                        Penjualan Non-Tunai: <strong class="font-finance text-[#3E2415]">${formatRupiah(lastClosedSummary.shift.non_cash_sales_total)}</strong>
+                        ${
+                          getNonCashBreakdown(lastClosedSummary.shift).length > 0
+                            ? `(${getNonCashBreakdown(lastClosedSummary.shift)
+                                .map((pm) => `${escapeHtml(pm.name)} ${pm.trx_count || 0}x: ${formatRupiah(pm.total)}`)
+                                .join(' · ')})`
+                            : ''
+                        }
+                        <span class="text-[#15803D] font-semibold">(langsung masuk ke Owner)</span>
+                      </p>`
                    : ''
                }
              </div>

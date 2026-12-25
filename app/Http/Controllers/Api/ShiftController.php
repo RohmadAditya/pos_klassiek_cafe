@@ -187,15 +187,37 @@ class ShiftController extends Controller
 
     private function formatShift(Shift $shift, PosTransactionService $pos): array
     {
-        $cashSales = (float) Sale::where('shift_id', $shift->id)
+        $completedSales = Sale::where('shift_id', $shift->id)
             ->where('status', 'completed')
-            ->whereHas('paymentMethod', fn ($q) => $q->where('cash_flow_type', 'cash_drawer'))
+            ->with('paymentMethod')
+            ->get();
+
+        $cashSales = (float) $completedSales
+            ->filter(fn (Sale $s) => $s->paymentMethod?->cash_flow_type === 'cash_drawer')
             ->sum('grand_total');
 
-        $nonCashSales = (float) Sale::where('shift_id', $shift->id)
-            ->where('status', 'completed')
-            ->whereHas('paymentMethod', fn ($q) => $q->where('cash_flow_type', 'non_cash'))
+        $nonCashSales = (float) $completedSales
+            ->filter(fn (Sale $s) => $s->paymentMethod?->cash_flow_type === 'non_cash')
             ->sum('grand_total');
+
+        $paymentBreakdown = $completedSales
+            ->groupBy('payment_method_id')
+            ->map(function ($group) {
+                $pm = $group->first()->paymentMethod;
+                return [
+                    'payment_method_id' => $pm?->id,
+                    'name' => $pm?->name ?? 'Lainnya',
+                    'cash_flow_type' => $pm?->cash_flow_type ?? 'non_cash',
+                    'trx_count' => $group->count(),
+                    'total' => round((float) $group->sum('grand_total'), 2),
+                ];
+            })
+            ->sortBy([
+                fn ($a, $b) => ($a['cash_flow_type'] === 'cash_drawer' ? 0 : 1) <=> ($b['cash_flow_type'] === 'cash_drawer' ? 0 : 1),
+                fn ($a, $b) => strcmp($a['name'], $b['name']),
+            ])
+            ->values()
+            ->all();
 
         $cashPurchases = (float) Purchase::where('shift_id', $shift->id)
             ->where('status', 'active')
@@ -226,6 +248,7 @@ class ShiftController extends Controller
             'opening_cash' => (float) $shift->opening_cash,
             'cash_sales_total' => round($cashSales, 2),
             'non_cash_sales_total' => round($nonCashSales, 2),
+            'payment_method_breakdown' => $paymentBreakdown,
             'cash_drawer_purchases_total' => round($cashPurchases, 2),
             'cash_top_up_total' => round($topUpTotal, 2),
             'cash_drop_total' => round($dropTotal, 2),

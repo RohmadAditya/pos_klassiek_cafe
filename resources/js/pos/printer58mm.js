@@ -213,6 +213,10 @@ export function buildShiftZReportLines(shift, settings = {}) {
   push(padPair('Modal Awal', formatRupiah(shift.opening_cash)));
   push(padPair('Jual Tunai', formatRupiah(shift.cash_sales_total || 0)));
   push(padPair('Jual Non-Tunai', formatRupiah(shift.non_cash_sales_total || 0)));
+  const nonCashBreakdown = (shift.payment_method_breakdown || []).filter((pm) => pm.cash_flow_type === 'non_cash' && Number(pm.total) > 0);
+  for (const pm of nonCashBreakdown) {
+    push(padPair(`  ${pm.name} (${pm.trx_count || 0}x)`, formatRupiah(pm.total)));
+  }
   if (Number(shift.cash_top_up_total || 0) > 0) {
     push(padPair('Tambah Modal', '+' + formatRupiah(shift.cash_top_up_total)));
   }

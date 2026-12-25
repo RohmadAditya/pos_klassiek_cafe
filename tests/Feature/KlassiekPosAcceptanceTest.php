@@ -877,4 +877,53 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals(50000, $closeResp['owner_handover_cash']);
         $this->assertEquals(300000, $closeResp['drawer_balance']);
     }
+
+    public function test_shift_payment_method_breakdown(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $pmTransfer = PaymentMethod::create([
+            'name' => 'Transfer BCA',
+            'cash_flow_type' => 'non_cash',
+            'cash_bank_account_id' => $this->bankAccount->id,
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($this->kasir);
+        $shift = $this->postJson('/api/shifts/open', ['opening_cash' => 300000])
+            ->assertCreated()
+            ->json('shift');
+
+        // 1x Tunai = 20,000; 1x QRIS = 40,000; 1x Transfer BCA = 60,000
+        $this->postJson('/api/sales', [
+            'order_type' => 'takeaway',
+            'payment_method_id' => $this->pmTunai->id,
+            'paid_amount' => 20000,
+            'items' => [['product_id' => $this->kopiSusu->id, 'qty' => 1]],
+        ])->assertCreated();
+
+        $this->postJson('/api/sales', [
+            'order_type' => 'takeaway',
+            'payment_method_id' => $this->pmQris->id,
+            'items' => [['product_id' => $this->kopiSusu->id, 'qty' => 2]],
+        ])->assertCreated();
+
+        $this->postJson('/api/sales', [
+            'order_type' => 'takeaway',
+            'payment_method_id' => $pmTransfer->id,
+            'items' => [['product_id' => $this->kopiSusu->id, 'qty' => 3]],
+        ])->assertCreated();
+
+        $cur = $this->getJson('/api/shifts/current')->assertOk()->json('active_shift');
+        $this->assertEquals(20000, $cur['cash_sales_total']);
+        $this->assertEquals(100000, $cur['non_cash_sales_total']);
+
+        $breakdown = collect($cur['payment_method_breakdown'])->keyBy('name');
+        $this->assertCount(3, $breakdown);
+        $this->assertEquals(20000, $breakdown['Tunai']['total']);
+        $this->assertEquals(1, $breakdown['Tunai']['trx_count']);
+        $this->assertEquals(40000, $breakdown['QRIS']['total']);
+        $this->assertEquals(1, $breakdown['QRIS']['trx_count']);
+        $this->assertEquals(60000, $breakdown['Transfer BCA']['total']);
+        $this->assertEquals(1, $breakdown['Transfer BCA']['trx_count']);
+    }
 }
