@@ -599,7 +599,7 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->actingAs($this->kasir);
         $this->get('/gudang/stock-out')->assertOk();
         $this->get('/gudang/stock-in')->assertStatus(403);
-        $this->get('/operasional-non-stock')->assertStatus(403);
+        $this->get('/operasional-non-stock')->assertOk();
         $this->get('/pembelian')->assertStatus(403);
         $this->get('/gudang/opname')->assertStatus(403);
         $this->get('/gudang/mutasi')->assertStatus(403);

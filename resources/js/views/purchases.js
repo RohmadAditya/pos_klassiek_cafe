@@ -34,8 +34,8 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         ? `Edit Nota Stock In — ${escapeHtml(purchase.purchase_no)}`
         : 'Catat Stock In Bahan Baku'
       : isEdit
-        ? `Edit Operasional Non-Stock — ${escapeHtml(purchase.purchase_no)}`
-        : 'Catat Operasional Non-Stock';
+        ? `Edit Operasional Harian — ${escapeHtml(purchase.purchase_no)}`
+        : 'Catat Operasional Harian';
     const modalSubtitle = isRaw
       ? 'Pembelian bahan baku otomatis menambah stok gudang (Stock In).'
       : 'Pengeluaran operasional harian non-stok (gas, es batu, perlengkapan, dll.).';
@@ -133,7 +133,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
           <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
           <button type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">
-            Simpan ${isRaw ? 'Stock In' : 'Operasional Non-Stock'}
+            Simpan ${isRaw ? 'Stock In' : 'Operasional Harian'}
           </button>
         </div>
       </form>`,
@@ -257,7 +257,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
 async function renderPurchaseSectionView(container, expenseType) {
   const isRaw = expenseType === 'raw_material_stock';
   const tableId = isRaw ? 'stockInPurchasesTable' : 'nonStockPurchasesTable';
-  const docLabel = isRaw ? 'Nota Stock In Bahan Baku' : 'Nota Operasional Non-Stock';
+  const docLabel = isRaw ? 'Nota Stock In Bahan Baku' : 'Nota Operasional Harian';
 
   let purchases = [];
   let accounts = [];
@@ -283,7 +283,7 @@ async function renderPurchaseSectionView(container, expenseType) {
   container.innerHTML = `
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">${isRaw ? 'Stock In Bahan Baku' : 'Operasional Non-Stock'}</h1>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">${isRaw ? 'Stock In Bahan Baku' : 'Operasional Harian'}</h1>
         <p class="text-xs text-[#6E5849]">${
           isRaw
             ? 'Pembelian bahan baku otomatis memicu Stock In Gudang dan memperbarui stok bahan.'
@@ -291,7 +291,7 @@ async function renderPurchaseSectionView(container, expenseType) {
         }</p>
       </div>
       <button id="purAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${isRaw ? 'Catat Stock In Bahan Baku' : 'Catat Operasional Non-Stock'}
+        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${isRaw ? 'Catat Stock In Bahan Baku' : 'Catat Operasional Harian'}
       </button>
     </section>
 

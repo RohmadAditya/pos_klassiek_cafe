@@ -174,7 +174,7 @@ export function getNavGroupsForRole() {
       { id: 'pos', label: 'Kasir (POS)', icon: 'shopping-bag' },
       { id: 'history', label: 'Riwayat & Void', icon: 'receipt-text' },
       { id: 'shift', label: 'Buka / Tutup Shift', icon: 'clock' },
-      { id: 'purchases-non-stock', label: 'Operasional Non-Stock', icon: 'banknote' },
+      { id: 'purchases-non-stock', label: 'Operasional Harian', icon: 'banknote' },
     ],
   });
 

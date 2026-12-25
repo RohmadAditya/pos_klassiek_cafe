@@ -158,7 +158,7 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
           <span class="font-finance font-semibold text-[#3E2415]">${formatRupiah(active.non_cash_sales_total || 0)}</span>
         </div>
         <div class="flex justify-between text-[#6E5849]">
-          <span>Stock In / Operasional Non-Stock dari Laci</span>
+          <span>Stock In / Operasional Harian dari Laci</span>
           <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
         </div>
         <div class="flex justify-between text-sm font-bold text-[#3E2415] pt-2 border-t border-[#E5DACB]">

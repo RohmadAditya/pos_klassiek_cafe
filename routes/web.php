@@ -92,8 +92,8 @@ Route::get('/gudang/stock-in', function (Request $r) use ($renderShell) {
 });
 
 Route::get('/operasional-non-stock', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Operasional Non-Stock.');
+    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv', 'kasir')) {
+        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Operasional Harian.');
     }
     return $renderShell($r, 'purchases-non-stock');
 });
