@@ -7,22 +7,65 @@ import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatu
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
 const historyFilter = {
+  startDate: '',
+  endDate: '',
+  shiftId: 'all',
   status: 'all',
   sync: 'all',
 };
+
+let cachedShifts = [];
+
+function hasActiveHistoryFilter() {
+  return Boolean(
+    historyFilter.startDate ||
+      historyFilter.endDate ||
+      historyFilter.shiftId !== 'all' ||
+      historyFilter.status !== 'all' ||
+      historyFilter.sync !== 'all'
+  );
+}
+
+function toLocalYmd(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 export async function renderHistoryView(container) {
   let salesList = store.recentSales || [];
 
   if (store.isOnline) {
     try {
-      const resp = await apiFetch('/api/sales');
-      const serverSales = (resp.sales || []).map((s) => ({ ...s, sync_status: 'synced' }));
+      const qs = new URLSearchParams();
+      if (historyFilter.status !== 'all') qs.set('status', historyFilter.status);
+      if (historyFilter.shiftId !== 'all') qs.set('shift_id', historyFilter.shiftId);
+      if (historyFilter.startDate) qs.set('start_date', historyFilter.startDate);
+      if (historyFilter.endDate) qs.set('end_date', historyFilter.endDate);
+
+      const salesUrl = qs.toString() ? `/api/sales?${qs.toString()}` : '/api/sales';
+      const [salesResp, shiftsResp] = await Promise.all([
+        apiFetch(salesUrl),
+        cachedShifts.length === 0 ? apiFetch('/api/shifts').catch(() => ({ shifts: [] })) : Promise.resolve({ shifts: cachedShifts }),
+      ]);
+
+      if (shiftsResp?.shifts && shiftsResp.shifts.length > 0) {
+        cachedShifts = shiftsResp.shifts;
+      }
+
+      const serverSales = (salesResp.sales || []).map((s) => ({ ...s, sync_status: 'synced' }));
       const pendingOffline = (store.recentSales || []).filter((s) => s.sync_status === 'pending');
       const serverUuids = new Set(serverSales.map((s) => s.client_uuid));
       salesList = [...pendingOffline.filter((s) => !serverUuids.has(s.client_uuid)), ...serverSales];
-      store.recentSales = salesList;
-      await idbSet('recent_sales', salesList);
+
+      if (!hasActiveHistoryFilter()) {
+        store.recentSales = salesList;
+        await idbSet('recent_sales', salesList);
+      }
     } catch (_) {}
   }
 
@@ -30,8 +73,18 @@ export async function renderHistoryView(container) {
     if (historyFilter.status !== 'all' && s.status !== historyFilter.status) return false;
     const syncState = s.sync_status === 'pending' ? 'pending' : 'synced';
     if (historyFilter.sync !== 'all' && syncState !== historyFilter.sync) return false;
+    if (historyFilter.shiftId !== 'all' && String(s.shift_id) !== String(historyFilter.shiftId)) return false;
+    if (historyFilter.startDate || historyFilter.endDate) {
+      const ymd = toLocalYmd(s.created_at);
+      if (historyFilter.startDate && (!ymd || ymd < historyFilter.startDate)) return false;
+      if (historyFilter.endDate && (!ymd || ymd > historyFilter.endDate)) return false;
+    }
     return true;
   });
+
+  const completedTotal = filtered
+    .filter((s) => s.status === 'completed')
+    .reduce((sum, s) => sum + (Number(s.grand_total) || 0), 0);
 
   cleanupContainerUI(container);
   container.innerHTML = `
@@ -40,20 +93,48 @@ export async function renderHistoryView(container) {
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Riwayat Transaksi & Otorisasi Void</h1>
         <p class="text-xs text-[#6E5849]">Cetak ulang struk 58mm, pantau status sinkronisasi offline, atau void transaksi dengan PIN SPV/Owner.</p>
       </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="px-3.5 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card">
+          <span class="text-[#6E5849]">Tampil:</span>
+          <strong class="font-finance text-[#3E2415] ml-1">${filtered.length} transaksi</strong>
+        </div>
+        <div class="px-3.5 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card">
+          <span class="text-[#6E5849]">Total Selesai:</span>
+          <strong class="font-finance text-[#15803D] ml-1">${formatRupiah(completedTotal)}</strong>
+        </div>
+      </div>
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
-      <div class="p-4 sm:px-5 border-b border-[#E5DACB] flex flex-wrap items-center justify-between gap-3">
-        <span class="text-xs font-bold text-[#3E2415]">Filter Status & Sinkronisasi</span>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <div class="w-44">
+      <div class="p-4 sm:px-5 border-b border-[#E5DACB] flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5">
+            <label for="histStartDate" class="text-[11px] font-semibold text-[#6E5849]">Dari</label>
+            <input id="histStartDate" type="date" value="${escapeHtml(historyFilter.startDate)}" class="px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label for="histEndDate" class="text-[11px] font-semibold text-[#6E5849]">s/d</label>
+            <input id="histEndDate" type="date" value="${escapeHtml(historyFilter.endDate)}" class="px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+          </div>
+          <div class="w-56">
+            <select id="histShiftFilter" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+              <option value="all" ${historyFilter.shiftId === 'all' ? 'selected' : ''}>Semua Shift</option>
+              ${cachedShifts
+                .map(
+                  (sh) =>
+                    `<option value="${sh.id}" ${String(historyFilter.shiftId) === String(sh.id) ? 'selected' : ''}>${escapeHtml(sh.shift_code)} — ${escapeHtml(sh.user_name || '-')} (${escapeHtml(toLocalYmd(sh.opened_at))})</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="w-40">
             <select id="histStatusFilter" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
               <option value="all" ${historyFilter.status === 'all' ? 'selected' : ''}>Semua Status</option>
               <option value="completed" ${historyFilter.status === 'completed' ? 'selected' : ''}>Selesai</option>
               <option value="void" ${historyFilter.status === 'void' ? 'selected' : ''}>Void</option>
             </select>
           </div>
-          <div class="w-52">
+          <div class="w-48">
             <select id="histSyncFilter" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
               <option value="all" ${historyFilter.sync === 'all' ? 'selected' : ''}>Semua Sinkronisasi</option>
               <option value="synced" ${historyFilter.sync === 'synced' ? 'selected' : ''}>Tersinkron</option>
@@ -61,6 +142,13 @@ export async function renderHistoryView(container) {
             </select>
           </div>
         </div>
+        ${
+          hasActiveHistoryFilter()
+            ? `<button id="histResetFilterBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#B87A3D]/40 bg-[#FEF3C7]/40 hover:bg-[#B87A3D] hover:text-white hover:border-[#B87A3D] text-xs font-semibold text-[#3E2415] transition-colors shrink-0">
+                 <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset Filter
+               </button>`
+            : ''
+        }
       </div>
 
       <div class="overflow-x-auto">
@@ -78,9 +166,12 @@ export async function renderHistoryView(container) {
             </tr>
           </thead>
           <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${filtered
-              .map(
-                (s) => `
+            ${
+              filtered.length === 0
+                ? `<tr><td colspan="8" class="py-10 text-center text-xs text-[#6E5849]">Tidak ada transaksi yang sesuai dengan filter.</td></tr>`
+                : filtered
+                    .map(
+                      (s) => `
               <tr class="hover:bg-[#FAF6F0]/80">
                 <td class="py-3.5 pl-5 pr-3 font-finance font-bold text-[#3E2415]">${escapeHtml(s.invoice_no)}</td>
                 <td class="py-3.5 px-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(s.created_at) || 0}">${escapeHtml(formatDateTime(s.created_at))}</td>
@@ -114,8 +205,9 @@ export async function renderHistoryView(container) {
                   }
                 </td>
               </tr>`
-              )
-              .join('')}
+                    )
+                    .join('')
+            }
           </tbody>
         </table>
       </div>
@@ -125,6 +217,21 @@ export async function renderHistoryView(container) {
   refreshIcons();
   enhanceContainerUI(container);
 
+  document.getElementById('histStartDate')?.addEventListener('change', (e) => {
+    historyFilter.startDate = e.target.value;
+    renderHistoryView(container);
+  });
+
+  document.getElementById('histEndDate')?.addEventListener('change', (e) => {
+    historyFilter.endDate = e.target.value;
+    renderHistoryView(container);
+  });
+
+  document.getElementById('histShiftFilter')?.addEventListener('change', (e) => {
+    historyFilter.shiftId = e.target.value;
+    renderHistoryView(container);
+  });
+
   document.getElementById('histStatusFilter')?.addEventListener('change', (e) => {
     historyFilter.status = e.target.value;
     renderHistoryView(container);
@@ -132,6 +239,15 @@ export async function renderHistoryView(container) {
 
   document.getElementById('histSyncFilter')?.addEventListener('change', (e) => {
     historyFilter.sync = e.target.value;
+    renderHistoryView(container);
+  });
+
+  document.getElementById('histResetFilterBtn')?.addEventListener('click', () => {
+    historyFilter.startDate = '';
+    historyFilter.endDate = '';
+    historyFilter.shiftId = 'all';
+    historyFilter.status = 'all';
+    historyFilter.sync = 'all';
     renderHistoryView(container);
   });
 

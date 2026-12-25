@@ -33,10 +33,22 @@ class SaleController extends Controller
         }
 
         if ($shiftId = $request->query('shift_id')) {
-            $query->where('shift_id', $shiftId);
+            if ($shiftId !== 'all') {
+                $query->where('shift_id', $shiftId);
+            }
         }
 
-        $sales = $query->limit(100)->get()->map(fn (Sale $s) => self::formatSale($s, $canSeeHpp));
+        if ($startDate = $request->query('start_date')) {
+            $start = \Carbon\Carbon::parse($startDate, config('app.timezone'))->startOfDay();
+            $query->where('created_at', '>=', $start);
+        }
+
+        if ($endDate = $request->query('end_date')) {
+            $end = \Carbon\Carbon::parse($endDate, config('app.timezone'))->endOfDay();
+            $query->where('created_at', '<=', $end);
+        }
+
+        $sales = $query->limit(200)->get()->map(fn (Sale $s) => self::formatSale($s, $canSeeHpp));
 
         return response()->json([
             'sales' => $sales,
