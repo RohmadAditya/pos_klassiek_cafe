@@ -32,7 +32,7 @@ export function showToast(message, type = 'success') {
     <button onclick="this.parentElement.remove()" class="text-[#6E5849] hover:text-[#3E2415] p-0.5"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
   `;
   stack.appendChild(toast);
-  refreshIcons();
+  refreshIcons(toast);
 
   setTimeout(() => {
     toast.style.opacity = '0';
@@ -51,7 +51,7 @@ export function openModal(html, maxWidth = 'max-w-lg') {
   dialog.innerHTML = html;
   root.classList.remove('hidden');
   root.classList.add('flex');
-  refreshIcons();
+  refreshIcons(dialog);
   enhanceContainerUI(dialog);
 }
 
@@ -104,7 +104,7 @@ export function openDrawer(html) {
   panel.innerHTML = html;
   root.classList.remove('hidden');
   root.classList.add('flex');
-  refreshIcons();
+  refreshIcons(panel);
   enhanceContainerUI(panel);
 }
 
@@ -268,7 +268,7 @@ export function renderSidebar() {
                   ? `<span id="sidebarLowStockBadge" title="${lowStock.count} bahan baku stok menipis/habis" class="sidebar-label ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold font-finance leading-none ${badgeTone}">${lowStock.count}</span>`
                   : '';
               return `
-              <button onclick="window.KlassiekApp.navigateTo('${item.id}')" title="${escapeHtml(item.label)}" class="nav-item ${active ? 'active' : ''} w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] text-[#E5DACB]/85 relative">
+              <button data-nav-id="${item.id}" onclick="window.KlassiekApp.navigateTo('${item.id}')" title="${escapeHtml(item.label)}" class="nav-item ${active ? 'active' : ''} w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] text-[#E5DACB]/85 relative">
                 <i data-lucide="${item.icon}" class="w-[17px] h-[17px] shrink-0 ${active ? 'text-[#B87A3D]' : ''}"></i>
                 <span class="sidebar-label truncate text-left flex-1">${escapeHtml(item.label)}</span>
                 ${badgeHtml}
@@ -280,7 +280,58 @@ export function renderSidebar() {
     })
     .join('');
 
+  refreshIcons(container);
   renderSidebarShiftCard();
+}
+
+export function updateSidebarActiveState(activeId) {
+  const container = document.getElementById('sidebarNavContainer');
+  if (!container || container.children.length === 0) {
+    renderSidebar();
+    return;
+  }
+
+  if (activeId.startsWith('master-') && store.sidebarGroups.master === false) {
+    store.sidebarGroups.master = true;
+    renderSidebar();
+    return;
+  }
+
+  const buttons = container.querySelectorAll('button[data-nav-id]');
+  if (buttons.length === 0) {
+    renderSidebar();
+    return;
+  }
+
+  buttons.forEach((btn) => {
+    const isActive = btn.dataset.navId === activeId;
+    btn.classList.toggle('active', isActive);
+    const icon = btn.querySelector('svg, i[data-lucide]');
+    if (icon) {
+      icon.classList.toggle('text-[#B87A3D]', isActive);
+    }
+  });
+}
+
+export function renderViewSkeleton(container) {
+  if (!container) return;
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-2">
+          <div class="h-6 w-52 rounded-lg bg-[#E5DACB]/70 animate-pulse"></div>
+          <div class="h-3.5 w-80 max-w-full rounded-md bg-[#E5DACB]/45 animate-pulse"></div>
+        </div>
+        <div class="h-9 w-36 rounded-xl bg-[#E5DACB]/60 animate-pulse"></div>
+      </div>
+      <div class="bg-white rounded-2xl border border-[#E5DACB] shadow-card p-5 space-y-3.5">
+        <div class="h-9 w-full rounded-xl bg-[#F3ECE1]/80 animate-pulse"></div>
+        <div class="h-11 w-full rounded-xl bg-[#FAF6F0] animate-pulse"></div>
+        <div class="h-11 w-full rounded-xl bg-[#FAF6F0]/80 animate-pulse"></div>
+        <div class="h-11 w-full rounded-xl bg-[#FAF6F0]/60 animate-pulse"></div>
+      </div>
+    </div>
+  `;
 }
 
 export function renderSidebarShiftCard() {
@@ -322,6 +373,7 @@ export function renderSidebarShiftCard() {
       </div>
     `;
   }
+  refreshIcons(card);
 }
 
 export async function syncActiveShiftState() {

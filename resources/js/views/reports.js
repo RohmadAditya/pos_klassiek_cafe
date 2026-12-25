@@ -1,5 +1,5 @@
-import { apiFetch, getAuthToken } from '../api.js';
-import { canSeeHpp, refreshIcons, store } from '../state.js';
+import { apiFetch, getAuthToken, isAbortError } from '../api.js';
+import { canSeeHpp, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI } from '../ui/plugins.js';
 import { showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, todayYmd } from '../utils/format.js';
@@ -44,6 +44,7 @@ const REPORT_CARDS = [
 ];
 
 export async function renderReportsView(container) {
+  const { renderId, signal } = getViewRenderState();
   const showHpp = canSeeHpp();
   const visibleCards = REPORT_CARDS.filter((c) => !c.restricted || showHpp);
 
@@ -394,9 +395,11 @@ export async function renderReportsView(container) {
       });
     }
 
-    refreshIcons();
+    if (isViewRenderStale(renderId)) return;
+    refreshIcons(detail);
     enhanceContainerUI(detail);
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     detail.innerHTML = `<div class="bg-white rounded-2xl border border-[#E5DACB] p-8 text-center text-xs text-[#B91C1C]">${escapeHtml(err.message)}</div>`;
   }
 }

@@ -1,6 +1,6 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, isAbortError } from '../api.js';
 import { precacheProductImages } from '../pwa/sync.js';
-import { can, canSeeHpp, refreshIcons, store } from '../state.js';
+import { can, canSeeHpp, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg, renderUnitOptions } from '../utils/format.js';
@@ -45,6 +45,7 @@ const MASTER_META = {
 };
 
 export async function renderMasterSectionView(container, section = 'products') {
+  const { renderId, signal } = getViewRenderState();
   const meta = MASTER_META[section] || MASTER_META.products;
   const showHpp = canSeeHpp();
   const permPrefix = `master_${section}`;
@@ -76,12 +77,16 @@ export async function renderMasterSectionView(container, section = 'products') {
 
   try {
     if (section === 'products') {
-      const [pResp, cResp] = await Promise.all([apiFetch('/api/master/products'), apiFetch('/api/master/categories')]);
+      const [pResp, cResp] = await Promise.all([
+        apiFetch('/api/master/products', { signal }),
+        apiFetch('/api/master/categories', { signal }),
+      ]);
+      if (isViewRenderStale(renderId)) return;
       const products = pResp.products || [];
       const categories = cResp.categories || [];
       store.products = products;
       store.categories = categories;
-      await precacheProductImages(products);
+      precacheProductImages(products).catch(() => {});
 
       body.innerHTML = `
         <div class="overflow-x-auto">
@@ -530,10 +535,12 @@ export async function renderMasterSectionView(container, section = 'products') {
       });
     }
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     body.innerHTML = `<div class="p-8 text-center text-xs text-[#B91C1C]">${escapeHtml(err.message)}</div>`;
   }
 
-  refreshIcons();
+  if (isViewRenderStale(renderId)) return;
+  refreshIcons(container);
   initDataTables(body);
 }
 

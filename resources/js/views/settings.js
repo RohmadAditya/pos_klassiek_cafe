@@ -1,7 +1,7 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, isAbortError } from '../api.js';
 import { outboxClear } from '../pwa/idb.js';
 import { applyBootstrapPayload, processOutboxSync } from '../pwa/sync.js';
-import { can, hasRole, refreshIcons, store } from '../state.js';
+import { can, getViewRenderState, hasRole, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, renderSidebar, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime } from '../utils/format.js';
@@ -18,6 +18,7 @@ async function fetchPermissionsMeta() {
 }
 
 export async function renderUsersView(container) {
+  const { renderId, signal } = getViewRenderState();
   const isSuper = hasRole('superadmin');
   const canCreate = can('users.create');
   const canUpdate = can('users.update');
@@ -25,11 +26,14 @@ export async function renderUsersView(container) {
 
   let users = [];
   try {
-    const uResp = await apiFetch('/api/settings/users');
+    const uResp = await apiFetch('/api/settings/users', { signal });
+    if (isViewRenderStale(renderId)) return;
     users = uResp.users || [];
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     showToast(err.message, 'error');
   }
+  if (isViewRenderStale(renderId)) return;
   const reload = () => renderUsersView(container);
 
   cleanupContainerUI(container);
@@ -218,27 +222,31 @@ export async function renderUsersView(container) {
 }
 
 export async function renderSettingsView(container) {
+  const { renderId, signal } = getViewRenderState();
   const canUpdateSettings = can('settings.update');
   const canMaintain = can('special.system_maintenance');
   let settings = store.settings || {};
+  let savedBackups = [];
+  let backupScheduleText = '';
 
   try {
-    const sResp = await apiFetch('/api/settings');
+    const [sResp, bResp] = await Promise.all([
+      apiFetch('/api/settings', { signal }),
+      canMaintain ? apiFetch('/api/settings/backups', { signal }).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (isViewRenderStale(renderId)) return;
     settings = sResp.settings || {};
     store.settings = settings;
+    if (bResp) {
+      savedBackups = bResp.backups || [];
+      backupScheduleText = bResp.schedule || '';
+    }
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     showToast(err.message, 'error');
   }
 
-  let savedBackups = [];
-  let backupScheduleText = '';
-  if (canMaintain) {
-    try {
-      const bResp = await apiFetch('/api/settings/backups');
-      savedBackups = bResp.backups || [];
-      backupScheduleText = bResp.schedule || '';
-    } catch (_) {}
-  }
+  if (isViewRenderStale(renderId)) return;
 
   const formatKb = (bytes) => `${(Number(bytes || 0) / 1024).toFixed(1)} KB`;
 
@@ -530,6 +538,7 @@ const logFilter = {
 };
 
 export async function renderActivityLogView(container) {
+  const { renderId, signal } = getViewRenderState();
   let logs = [];
   let pagination = { current_page: 1, last_page: 1, per_page: logFilter.perPage, total: 0, from: 0, to: 0 };
   let filterUsers = [];
@@ -545,14 +554,18 @@ export async function renderActivityLogView(container) {
       end_date: logFilter.endDate,
       search: logFilter.search,
     }).toString();
-    const resp = await apiFetch(`/api/activity-logs?${qs}`);
+    const resp = await apiFetch(`/api/activity-logs?${qs}`, { signal });
+    if (isViewRenderStale(renderId)) return;
     logs = resp.logs || [];
     pagination = resp.pagination || pagination;
     filterUsers = resp.filters?.users || [];
     filterActions = resp.filters?.actions || [];
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     showToast(err.message, 'error');
   }
+
+  if (isViewRenderStale(renderId)) return;
 
   cleanupContainerUI(container);
   container.innerHTML = `

@@ -1,9 +1,28 @@
 import { idbGet, idbSet } from './pwa/idb.js';
 
 let cachedToken = null;
+const DEFAULT_CACHE_TTL_MS = 15000;
+const getResponseCache = new Map();
+
+export function invalidateApiCache(prefix = null) {
+  if (!prefix) {
+    getResponseCache.clear();
+    return;
+  }
+  for (const key of getResponseCache.keys()) {
+    if (key.startsWith(prefix)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
+
+export function isAbortError(err) {
+  return Boolean(err && (err.isAborted || err.name === 'AbortError'));
+}
 
 export async function setAuthToken(token) {
   cachedToken = token;
+  invalidateApiCache();
   if (token) {
     await idbSet('auth_token', token);
     try { localStorage.setItem('klassiek_token', token); } catch (_) {}
@@ -27,36 +46,52 @@ export async function getAuthToken() {
 }
 
 export class ApiError extends Error {
-  constructor(message, status, data = null, isNetwork = false) {
+  constructor(message, status, data = null, isNetwork = false, isAborted = false) {
     super(message);
     this.status = status;
     this.data = data;
     this.isNetwork = isNetwork;
+    this.isAborted = isAborted;
+    if (isAborted) this.name = 'AbortError';
   }
 }
 
 export async function apiFetch(path, options = {}) {
+  const { skipCache = false, cacheTtl = DEFAULT_CACHE_TTL_MS, ...fetchOptions } = options;
+  const method = String(fetchOptions.method || 'GET').toUpperCase();
+  const isGet = method === 'GET';
+
+  if (isGet && !skipCache) {
+    const cached = getResponseCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+  }
+
   const token = await getAuthToken();
   const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
-  const isFormData = options.body instanceof FormData;
+  const isFormData = fetchOptions.body instanceof FormData;
   const headers = {
     Accept: 'application/json',
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
+    ...(fetchOptions.headers || {}),
   };
 
   let response;
   try {
     response = await fetch(path, {
-      ...options,
+      ...fetchOptions,
       headers,
       credentials: 'same-origin',
     });
   } catch (err) {
-    throw new ApiError('Koneksi jaringan terputus (Offline).', 0, null, true);
+    if (err && err.name === 'AbortError') {
+      throw new ApiError('Permintaan dibatalkan.', 0, null, false, true);
+    }
+    throw new ApiError('Koneksi jaringan terputus (Offline).', 0, null, true, false);
   }
 
   let data = null;
@@ -71,7 +106,13 @@ export async function apiFetch(path, options = {}) {
       const firstErr = Object.values(data.errors).flat()[0];
       if (firstErr) msg = firstErr;
     }
-    throw new ApiError(msg, response.status, data, false);
+    throw new ApiError(msg, response.status, data, false, false);
+  }
+
+  if (isGet && !skipCache && cacheTtl > 0) {
+    getResponseCache.set(path, { data, expiresAt: Date.now() + cacheTtl });
+  } else if (!isGet) {
+    invalidateApiCache();
   }
 
   return data;

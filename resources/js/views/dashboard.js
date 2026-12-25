@@ -1,6 +1,6 @@
 import Chart from 'chart.js/auto';
-import { apiFetch } from '../api.js';
-import { canSeeHpp, destroyAllCharts, refreshIcons, store } from '../state.js';
+import { apiFetch, isAbortError } from '../api.js';
+import { canSeeHpp, destroyAllCharts, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
 import { escapeHtml, formatCompactRupiah, formatDateOnly, formatDateTime, formatRupiah, todayYmd } from '../utils/format.js';
 
@@ -32,6 +32,7 @@ if (!dashFilter.startDate) {
 }
 
 export async function renderDashboardView(container) {
+  const { renderId, signal } = getViewRenderState();
   destroyAllCharts();
   cleanupContainerUI(container);
 
@@ -94,10 +95,13 @@ export async function renderDashboardView(container) {
 
   try {
     const data = await apiFetch(
-      `/api/dashboard?start_date=${encodeURIComponent(dashFilter.startDate)}&end_date=${encodeURIComponent(dashFilter.endDate)}`
+      `/api/dashboard?start_date=${encodeURIComponent(dashFilter.startDate)}&end_date=${encodeURIComponent(dashFilter.endDate)}`,
+      { signal }
     );
+    if (isViewRenderStale(renderId)) return;
     paintDashboardData(data);
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     // Offline fallback using local cached sales
     const localSales = (store.recentSales || []).filter((s) => s.status === 'completed');
     const netRev = localSales.reduce((acc, s) => acc + Number(s.grand_total || 0), 0);

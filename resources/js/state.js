@@ -188,8 +188,36 @@ export const store = {
   charts: {},
 };
 
-export function refreshIcons() {
-  createIcons({ icons: LUCIDE_ICONS });
+let activeViewRenderId = 0;
+let activeViewAbortController = null;
+
+export function beginViewRender() {
+  if (activeViewAbortController) {
+    try {
+      activeViewAbortController.abort();
+    } catch (_) {}
+  }
+  activeViewRenderId += 1;
+  activeViewAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  return {
+    renderId: activeViewRenderId,
+    signal: activeViewAbortController?.signal,
+  };
+}
+
+export function getViewRenderState() {
+  return {
+    renderId: activeViewRenderId,
+    signal: activeViewAbortController?.signal,
+  };
+}
+
+export function isViewRenderStale(renderId) {
+  return renderId !== activeViewRenderId;
+}
+
+export function refreshIcons(root = document) {
+  createIcons({ icons: LUCIDE_ICONS, root: root || document });
 }
 
 export function destroyAllCharts() {

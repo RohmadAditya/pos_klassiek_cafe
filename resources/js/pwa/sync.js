@@ -1,4 +1,4 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, invalidateApiCache } from '../api.js';
 import { store } from '../state.js';
 import {
   cacheProductImageDataUrl,
@@ -22,6 +22,8 @@ export function configureSyncHooks({ onStateChange, onAfterSync }) {
 
 export async function applyBootstrapPayload(data) {
   if (!data) return;
+
+  invalidateApiCache();
 
   if (data.user) store.user = data.user;
   if (data.settings) store.settings = data.settings;
@@ -66,7 +68,7 @@ export async function applyBootstrapPayload(data) {
     idbSet('last_synced_at', store.lastSyncedAt),
   ]);
 
-  await precacheProductImages(store.products);
+  precacheProductImages(store.products).catch(() => {});
 }
 
 export async function hydrateFromIndexedDb() {

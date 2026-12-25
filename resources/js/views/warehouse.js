@@ -1,7 +1,7 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, isAbortError } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { can, canAny, refreshIcons, store } from '../state.js';
+import { can, canAny, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah, renderUnitOptions } from '../utils/format.js';
@@ -16,7 +16,7 @@ const movementsFilter = {
   search: '',
 };
 
-async function fetchOverview(isKasir) {
+async function fetchOverview(isKasir, signal) {
   let overview = {
     raw_materials: store.rawMaterials || [],
     total_asset_value: 0,
@@ -25,10 +25,12 @@ async function fetchOverview(isKasir) {
 
   if (store.isOnline) {
     try {
-      overview = await apiFetch('/api/warehouse/overview');
+      overview = await apiFetch('/api/warehouse/overview', { signal });
       store.rawMaterials = overview.raw_materials || [];
-      await idbSet('raw_materials', store.rawMaterials);
-    } catch (_) {}
+      idbSet('raw_materials', store.rawMaterials).catch(() => {});
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+    }
   }
   return overview;
 }
@@ -417,11 +419,19 @@ function openOpnameDetailModal(opname, onDone) {
 
 // 1. STOK GUDANG SAAT INI
 export async function renderWarehouseStockView(container) {
+  const { renderId, signal } = getViewRenderState();
   const canSeeAsset = canAny('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
   const canCreateStockOut = can('warehouse_stock_out.create');
   const canUpdateMat = can('master_raw_materials.update');
   const canDeleteMat = can('master_raw_materials.delete');
-  const overview = await fetchOverview(!canSeeAsset);
+  let overview;
+  try {
+    overview = await fetchOverview(!canSeeAsset, signal);
+  } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
+    overview = { raw_materials: store.rawMaterials || [], total_asset_value: 0, movements: [] };
+  }
+  if (isViewRenderStale(renderId)) return;
   const materials = overview.raw_materials || [];
   const reload = () => renderWarehouseStockView(container);
 
@@ -558,11 +568,19 @@ export async function renderWarehouseStockView(container) {
 
 // 2. STOCK OUT BAHAN BAKU
 export async function renderWarehouseStockOutView(container) {
+  const { renderId, signal } = getViewRenderState();
   const canSeeAsset = canAny('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
   const canCreateSo = can('warehouse_stock_out.create');
   const canUpdateSo = can('warehouse_stock_out.update');
   const canDeleteSo = can('warehouse_stock_out.delete');
-  const overview = await fetchOverview(!canSeeAsset);
+  let overview;
+  try {
+    overview = await fetchOverview(!canSeeAsset, signal);
+  } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
+    overview = { raw_materials: store.rawMaterials || [], total_asset_value: 0, movements: [] };
+  }
+  if (isViewRenderStale(renderId)) return;
   const materials = overview.raw_materials || [];
   const stockOutMoves = (overview.movements || []).filter((mv) => mv.type === 'stock_out' && mv.reference_type === 'stock_out_manual');
   const reload = () => renderWarehouseStockOutView(container);
@@ -665,16 +683,20 @@ export async function renderWarehouseStockOutView(container) {
 
 // 3. STOK OPNAME
 export async function renderWarehouseOpnameView(container) {
+  const { renderId, signal } = getViewRenderState();
   const canCreateOp = can('warehouse_opname.create');
   const canUpdateOp = can('warehouse_opname.update');
   const canDeleteOp = can('warehouse_opname.delete');
   let opnames = [];
   try {
-    const opResp = await apiFetch('/api/warehouse/opnames');
+    const opResp = await apiFetch('/api/warehouse/opnames', { signal });
+    if (isViewRenderStale(renderId)) return;
     opnames = opResp.opnames || [];
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     showToast(err.message, 'error');
   }
+  if (isViewRenderStale(renderId)) return;
   const reload = () => renderWarehouseOpnameView(container);
 
   cleanupContainerUI(container);
@@ -815,6 +837,7 @@ function getMovementBadge(mv) {
 }
 
 export async function renderWarehouseMovementsView(container) {
+  const { renderId, signal } = getViewRenderState();
   let moves = [];
   let materials = store.rawMaterials || [];
   let pagination = { current_page: 1, last_page: 1, per_page: movementsFilter.perPage, total: 0, from: 0, to: 0 };
@@ -830,18 +853,22 @@ export async function renderWarehouseMovementsView(container) {
         end_date: movementsFilter.endDate,
         search: movementsFilter.search,
       }).toString();
-      const resp = await apiFetch(`/api/warehouse/movements?${qs}`);
+      const resp = await apiFetch(`/api/warehouse/movements?${qs}`, { signal });
+      if (isViewRenderStale(renderId)) return;
       moves = resp.movements || [];
       pagination = resp.pagination || pagination;
       if (Array.isArray(resp.raw_materials) && resp.raw_materials.length > 0) {
         materials = resp.raw_materials;
       }
     } catch (err) {
+      if (isAbortError(err) || isViewRenderStale(renderId)) return;
       showToast(err.message, 'error');
     }
   } else {
     showToast('Mutasi gudang lengkap memerlukan koneksi online.', 'warning');
   }
+
+  if (isViewRenderStale(renderId)) return;
 
   const reload = () => renderWarehouseMovementsView(container);
 

@@ -1,5 +1,5 @@
-import { apiFetch } from '../api.js';
-import { can, hasRole, refreshIcons, store } from '../state.js';
+import { apiFetch, isAbortError } from '../api.js';
+import { can, getViewRenderState, hasRole, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, syncActiveShiftState } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
@@ -260,23 +260,31 @@ async function renderPurchaseSectionView(container, expenseType) {
   const tableId = isRaw ? 'stockInPurchasesTable' : 'nonStockPurchasesTable';
   const docLabel = isRaw ? 'Nota Stock In Bahan Baku' : 'Nota Operasional Harian';
 
+  const { renderId, signal } = getViewRenderState();
   let purchases = [];
   let accounts = [];
   let rawMaterials = store.rawMaterials || [];
   let suppliers = store.suppliers || [];
 
   try {
-    const resp = await apiFetch(`/api/purchases?expense_type=${encodeURIComponent(expenseType)}`);
+    const needWarehouse = isRaw && store.rawMaterials.length === 0;
+    const [resp, wResp] = await Promise.all([
+      apiFetch(`/api/purchases?expense_type=${encodeURIComponent(expenseType)}`, { signal }),
+      needWarehouse ? apiFetch('/api/warehouse/overview', { signal }) : Promise.resolve(null),
+    ]);
+    if (isViewRenderStale(renderId)) return;
     purchases = resp.purchases || [];
     accounts = resp.accounts || [];
-    if (isRaw && store.rawMaterials.length === 0) {
-      const wResp = await apiFetch('/api/warehouse/overview');
+    if (wResp) {
       rawMaterials = wResp.raw_materials || [];
       store.rawMaterials = rawMaterials;
     }
   } catch (err) {
+    if (isAbortError(err) || isViewRenderStale(renderId)) return;
     showToast(err.message, 'error');
   }
+
+  if (isViewRenderStale(renderId)) return;
 
   const reload = () => renderPurchaseSectionView(container, expenseType);
   const permPrefix = isRaw ? 'purchases_stock_in' : 'purchases_non_stock';

@@ -1,4 +1,4 @@
-import { apiFetch, getAuthToken, setAuthToken } from './api.js';
+import { apiFetch, getAuthToken, invalidateApiCache, setAuthToken } from './api.js';
 import { buildCustomerReceiptLines } from './pos/printer58mm.js';
 import {
   applyBootstrapPayload,
@@ -7,7 +7,7 @@ import {
   processOutboxSync,
   startSyncMonitor,
 } from './pwa/sync.js';
-import { can, clearPosDraft, destroyAllCharts, refreshIcons, store } from './state.js';
+import { beginViewRender, can, clearPosDraft, destroyAllCharts, refreshIcons, store } from './state.js';
 import { cleanupContainerUI } from './ui/plugins.js';
 import {
   closeAllDropdowns,
@@ -19,10 +19,12 @@ import {
   openReceiptPreviewModal,
   pairBluetoothPrinter,
   renderSidebar,
+  renderViewSkeleton,
   showToast,
   toggleDesktopCollapse,
   toggleDropdown,
   toggleMobileSidebar,
+  updateSidebarActiveState,
   updateTopbarStatus,
 } from './ui/shell.js';
 import {
@@ -144,6 +146,23 @@ const VIEW_PATHS = {
   'activity-log': '/activity-log',
 };
 
+const ASYNC_SKELETON_VIEWS = new Set([
+  'history',
+  'shift',
+  'purchases-stock-in',
+  'purchases-non-stock',
+  'warehouse',
+  'warehouse-stock-out',
+  'warehouse-opname',
+  'warehouse-movements',
+  'cashbank',
+  'cashbank-transfers',
+  'cashbank-non-cashier',
+  'users',
+  'settings',
+  'activity-log',
+]);
+
 function navigateTo(target, { updateUrl = true, replace = false } = {}) {
   if (!store.user) {
     showLoginScreen();
@@ -167,17 +186,22 @@ function navigateTo(target, { updateUrl = true, replace = false } = {}) {
 
   toggleMobileSidebar(false);
   closeAllDropdowns();
-  renderSidebar();
+  updateSidebarActiveState(view);
   updateTopbarStatus();
   renderCurrentView();
 }
 
 function renderCurrentView() {
+  beginViewRender();
   destroyAllCharts();
   const main = document.getElementById('mainContent');
   if (!main) return;
   cleanupContainerUI(main);
   main.scrollTop = 0;
+
+  if (ASYNC_SKELETON_VIEWS.has(store.activeView)) {
+    renderViewSkeleton(main);
+  }
 
   switch (store.activeView) {
     case 'dashboard':
@@ -256,13 +280,19 @@ function renderCurrentView() {
       renderPosView(main);
   }
 
-  refreshIcons();
+  refreshIcons(main);
 }
 
 function showLoginScreen() {
+  beginViewRender();
+  const nav = document.getElementById('sidebarNavContainer');
+  if (nav) nav.innerHTML = '';
   document.getElementById('appShellRoot')?.classList.add('hidden');
   renderLoginView(async (user) => {
     document.getElementById('appShellRoot')?.classList.remove('hidden');
+    refreshIcons(document.getElementById('appTopbar'));
+    refreshIcons(document.getElementById('appSidebar'));
+    renderSidebar();
     const initialAttr = document.body.dataset.initialView;
     const target = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
       ? initialAttr
@@ -287,7 +317,6 @@ async function logout() {
 function toggleSidebarGroup(key) {
   store.sidebarGroups[key] = store.sidebarGroups[key] === false;
   renderSidebar();
-  refreshIcons();
 }
 
 async function triggerManualSync() {
@@ -295,6 +324,7 @@ async function triggerManualSync() {
     showToast('Perangkat masih offline. Transaksi aman di antrean lokal.', 'warning');
     return;
   }
+  invalidateApiCache();
   await processOutboxSync({ showNotice: showToast });
   renderCurrentView();
 }
@@ -414,6 +444,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   document.getElementById('appShellRoot')?.classList.remove('hidden');
+  refreshIcons(document.getElementById('appTopbar'));
+  refreshIcons(document.getElementById('appSidebar'));
   const initialAttr = document.body.dataset.initialView;
   const startView = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
     ? initialAttr

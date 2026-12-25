@@ -1,10 +1,10 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, isAbortError } from '../api.js';
 import { buildShiftZReportLines } from '../pos/printer58mm.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { can, refreshIcons, store } from '../state.js';
+import { can, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue, withSubmitGuard } from '../ui/plugins.js';
-import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, renderSidebar, showToast, updateTopbarStatus } from '../ui/shell.js';
+import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, renderSidebar, renderSidebarShiftCard, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
 
 let lastClosedSummary = null;
@@ -452,25 +452,34 @@ function openEditShiftNotesModal(sh, onDone) {
 }
 
 export async function renderShiftView(container) {
+  const { renderId, signal } = getViewRenderState();
   let shiftsList = lastShiftsList;
   let drawerBalance = store.drawerBalance || 0;
   let defaultFloat = Number(store.settings?.default_drawer_float || 300000);
 
   if (store.isOnline) {
     try {
-      const [curResp, listResp] = await Promise.all([apiFetch('/api/shifts/current'), apiFetch('/api/shifts')]);
+      const [curResp, listResp] = await Promise.all([
+        apiFetch('/api/shifts/current', { signal }),
+        apiFetch('/api/shifts', { signal }),
+      ]);
+      if (isViewRenderStale(renderId)) return;
       store.activeShift = curResp.active_shift;
       drawerBalance = Number(curResp.drawer_balance || 0);
       defaultFloat = Number(curResp.default_drawer_float || 300000);
       store.drawerBalance = drawerBalance;
       shiftsList = listResp.shifts || [];
       lastShiftsList = shiftsList;
-      await idbSet('active_shift', store.activeShift);
-      await idbSet('drawer_balance', drawerBalance);
-      renderSidebar();
+      idbSet('active_shift', store.activeShift).catch(() => {});
+      idbSet('drawer_balance', drawerBalance).catch(() => {});
+      renderSidebarShiftCard();
       updateTopbarStatus();
-    } catch (_) {}
+    } catch (err) {
+      if (isAbortError(err) || isViewRenderStale(renderId)) return;
+    }
   }
+
+  if (isViewRenderStale(renderId)) return;
 
   const active = store.activeShift;
   const canCreateShift = can('shift.create');

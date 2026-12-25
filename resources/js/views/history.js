@@ -1,7 +1,7 @@
-import { apiFetch } from '../api.js';
+import { apiFetch, isAbortError } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { can, refreshIcons, store } from '../state.js';
+import { can, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, syncActiveShiftState, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
@@ -41,6 +41,7 @@ function toLocalYmd(iso) {
 }
 
 export async function renderHistoryView(container) {
+  const { renderId, signal } = getViewRenderState();
   let salesList = store.recentSales || [];
   let pagination = {
     current_page: 1,
@@ -64,9 +65,11 @@ export async function renderHistoryView(container) {
       if (historyFilter.endDate) qs.set('end_date', historyFilter.endDate);
 
       const [salesResp, shiftsResp] = await Promise.all([
-        apiFetch(`/api/sales?${qs.toString()}`),
-        cachedShifts.length === 0 ? apiFetch('/api/shifts').catch(() => ({ shifts: [] })) : Promise.resolve({ shifts: cachedShifts }),
+        apiFetch(`/api/sales?${qs.toString()}`, { signal }),
+        cachedShifts.length === 0 ? apiFetch('/api/shifts', { signal }).catch(() => ({ shifts: [] })) : Promise.resolve({ shifts: cachedShifts }),
       ]);
+
+      if (isViewRenderStale(renderId)) return;
 
       if (shiftsResp?.shifts && shiftsResp.shifts.length > 0) {
         cachedShifts = shiftsResp.shifts;
@@ -85,10 +88,14 @@ export async function renderHistoryView(container) {
 
       if (!hasActiveHistoryFilter() && historyFilter.page === 1) {
         store.recentSales = salesList;
-        await idbSet('recent_sales', salesList);
+        idbSet('recent_sales', salesList).catch(() => {});
       }
-    } catch (_) {}
+    } catch (err) {
+      if (isAbortError(err) || isViewRenderStale(renderId)) return;
+    }
   }
+
+  if (isViewRenderStale(renderId)) return;
 
   const filtered = salesList.filter((s) => {
     if (historyFilter.status !== 'all' && s.status !== historyFilter.status) return false;
