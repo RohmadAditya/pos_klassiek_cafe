@@ -221,6 +221,14 @@ export function getNavGroupsForRole() {
     .filter((group) => group.items.length > 0);
 }
 
+function getLowStockStats() {
+  const low = (store.rawMaterials || []).filter((m) => Number(m.current_stock) <= Number(m.min_stock));
+  return {
+    count: low.length,
+    hasOut: low.some((m) => Number(m.current_stock) <= 0),
+  };
+}
+
 export function renderSidebar() {
   const container = document.getElementById('sidebarNavContainer');
   if (!container) return;
@@ -228,24 +236,42 @@ export function renderSidebar() {
   const groups = getNavGroupsForRole();
   const currentId = store.activeView;
   if (currentId.startsWith('master-')) store.sidebarGroups.master = true;
+  const lowStock = getLowStockStats();
+  const badgeTone = lowStock.hasOut
+    ? 'bg-[#B91C1C] text-white'
+    : 'bg-[#F59E0B] text-[#2A170D]';
 
   container.innerHTML = groups
     .map((g) => {
       const open = store.sidebarGroups[g.key] !== false;
+      const showGroupBadge = g.key === 'logistics' && !open && lowStock.count > 0;
       return `
       <div class="pt-0.5">
         <button onclick="window.KlassiekApp.toggleSidebarGroup('${g.key}')" class="sidebar-group-title w-full flex items-center justify-between px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#E5DACB]/60 hover:text-white transition-colors">
-          <span>${escapeHtml(g.title)}</span>
+          <span class="flex items-center gap-1.5">
+            <span>${escapeHtml(g.title)}</span>
+            ${
+              showGroupBadge
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold font-finance leading-none ${badgeTone}">${lowStock.count}</span>`
+                : ''
+            }
+          </span>
           <i data-lucide="${open ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
         </button>
         <nav class="${open ? 'mt-0.5 space-y-0.5' : 'hidden'}">
           ${g.items
             .map((item) => {
               const active = currentId === item.id;
+              const isWarehouse = item.id === 'warehouse';
+              const badgeHtml =
+                isWarehouse && lowStock.count > 0
+                  ? `<span id="sidebarLowStockBadge" title="${lowStock.count} bahan baku stok menipis/habis" class="sidebar-label ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold font-finance leading-none ${badgeTone}">${lowStock.count}</span>`
+                  : '';
               return `
-              <button onclick="window.KlassiekApp.navigateTo('${item.id}')" title="${escapeHtml(item.label)}" class="nav-item ${active ? 'active' : ''} w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] text-[#E5DACB]/85">
+              <button onclick="window.KlassiekApp.navigateTo('${item.id}')" title="${escapeHtml(item.label)}" class="nav-item ${active ? 'active' : ''} w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] text-[#E5DACB]/85 relative">
                 <i data-lucide="${item.icon}" class="w-[17px] h-[17px] shrink-0 ${active ? 'text-[#B87A3D]' : ''}"></i>
-                <span class="sidebar-label truncate text-left">${escapeHtml(item.label)}</span>
+                <span class="sidebar-label truncate text-left flex-1">${escapeHtml(item.label)}</span>
+                ${badgeHtml}
               </button>`;
             })
             .join('')}
@@ -379,11 +405,24 @@ export function updateTopbarStatus() {
     }
   }
 
-  // Notification dot
-  const lowMaterials = (store.rawMaterials || []).filter((m) => m.current_stock <= m.min_stock);
-  const nDot = document.getElementById('notifDot');
-  if (nDot) {
-    nDot.classList.toggle('hidden', lowMaterials.length === 0 && store.outboxCount === 0);
+  // Notification count badge (low stock + pending offline queue)
+  const lowStock = getLowStockStats();
+  const totalAlerts = lowStock.count + (store.outboxCount > 0 ? 1 : 0);
+  const nBadge = document.getElementById('notifDot');
+  if (nBadge) {
+    nBadge.textContent = totalAlerts > 99 ? '99+' : String(totalAlerts);
+    nBadge.classList.toggle('hidden', totalAlerts === 0);
+    nBadge.classList.toggle('bg-[#B91C1C]', lowStock.hasOut);
+    nBadge.classList.toggle('bg-[#B45309]', !lowStock.hasOut);
+  }
+
+  // Keep sidebar low-stock badge synced even when only updateTopbarStatus() is called
+  if (can('warehouse.read') && store.sidebarGroups.logistics !== false) {
+    const sbBadge = document.getElementById('sidebarLowStockBadge');
+    if ((sbBadge ? Number(sbBadge.textContent) : 0) !== lowStock.count) {
+      renderSidebar();
+      refreshIcons();
+    }
   }
 
   const printerLabel = document.getElementById('printerHeaderLabel');

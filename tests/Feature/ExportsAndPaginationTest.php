@@ -130,5 +130,51 @@ class ExportsAndPaginationTest extends TestCase
         $this->getJson('/api/shifts')
             ->assertOk()
             ->assertJsonStructure(['shifts', 'pagination' => ['current_page', 'last_page', 'per_page', 'total', 'from', 'to']]);
+
+        $this->getJson('/api/warehouse/movements')
+            ->assertOk()
+            ->assertJsonStructure(['movements', 'raw_materials', 'pagination' => ['current_page', 'last_page', 'per_page', 'total', 'from', 'to']]);
+    }
+
+    public function test_warehouse_movements_supports_pagination_and_filters(): void
+    {
+        $rmA = \App\Models\RawMaterial::create(['code' => 'RM-A', 'name' => 'Susu UHT', 'unit' => 'ml', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 20]);
+        $rmB = \App\Models\RawMaterial::create(['code' => 'RM-B', 'name' => 'Biji Kopi', 'unit' => 'g', 'current_stock' => 500, 'min_stock' => 100, 'last_buy_price' => 200]);
+
+        for ($i = 1; $i <= 30; $i++) {
+            $mv = \App\Models\WarehouseMovement::create([
+                'raw_material_id' => $i <= 10 ? $rmA->id : $rmB->id,
+                'user_id' => $this->owner->id,
+                'type' => $i % 2 === 0 ? 'stock_in' : 'stock_out',
+                'qty' => 10,
+                'stock_before' => 100,
+                'stock_after' => $i % 2 === 0 ? 110 : 90,
+                'reference_type' => 'manual',
+                'notes' => "mutasi-{$i}",
+            ]);
+            $mv->created_at = now()->subDays($i);
+            $mv->save();
+        }
+
+        Sanctum::actingAs($this->owner);
+
+        $p1 = $this->getJson('/api/warehouse/movements?per_page=15&page=1')->assertOk();
+        $p1->assertJsonCount(15, 'movements')
+            ->assertJsonPath('pagination.total', 30)
+            ->assertJsonPath('pagination.last_page', 2);
+
+        $byMaterial = $this->getJson("/api/warehouse/movements?raw_material_id={$rmA->id}")->assertOk();
+        $byMaterial->assertJsonPath('pagination.total', 10);
+
+        $byType = $this->getJson('/api/warehouse/movements?type=stock_in')->assertOk();
+        $byType->assertJsonPath('pagination.total', 15);
+
+        $bySearch = $this->getJson('/api/warehouse/movements?search=mutasi-12')->assertOk();
+        $bySearch->assertJsonPath('pagination.total', 1);
+
+        $start = now()->subDays(5)->toDateString();
+        $end = now()->toDateString();
+        $byDate = $this->getJson("/api/warehouse/movements?start_date={$start}&end_date={$end}")->assertOk();
+        $byDate->assertJsonPath('pagination.total', 5);
     }
 }

@@ -6,7 +6,15 @@ import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuar
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah, renderUnitOptions } from '../utils/format.js';
 
-let movementTypeFilter = 'all';
+const movementsFilter = {
+  page: 1,
+  perPage: 25,
+  type: 'all',
+  rawMaterialId: 'all',
+  startDate: '',
+  endDate: '',
+  search: '',
+};
 
 async function fetchOverview(isKasir) {
   let overview = {
@@ -807,9 +815,34 @@ function getMovementBadge(mv) {
 }
 
 export async function renderWarehouseMovementsView(container) {
-  const overview = await fetchOverview(false);
-  const allMoves = overview.movements || [];
-  const moves = movementTypeFilter === 'all' ? allMoves : allMoves.filter((m) => m.type === movementTypeFilter);
+  let moves = [];
+  let materials = store.rawMaterials || [];
+  let pagination = { current_page: 1, last_page: 1, per_page: movementsFilter.perPage, total: 0, from: 0, to: 0 };
+
+  if (store.isOnline) {
+    try {
+      const qs = new URLSearchParams({
+        page: String(movementsFilter.page),
+        per_page: String(movementsFilter.perPage),
+        type: movementsFilter.type,
+        raw_material_id: movementsFilter.rawMaterialId,
+        start_date: movementsFilter.startDate,
+        end_date: movementsFilter.endDate,
+        search: movementsFilter.search,
+      }).toString();
+      const resp = await apiFetch(`/api/warehouse/movements?${qs}`);
+      moves = resp.movements || [];
+      pagination = resp.pagination || pagination;
+      if (Array.isArray(resp.raw_materials) && resp.raw_materials.length > 0) {
+        materials = resp.raw_materials;
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  } else {
+    showToast('Mutasi gudang lengkap memerlukan koneksi online.', 'warning');
+  }
+
   const reload = () => renderWarehouseMovementsView(container);
 
   cleanupContainerUI(container);
@@ -817,21 +850,41 @@ export async function renderWarehouseMovementsView(container) {
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Kartu Mutasi Gudang</h1>
-        <p class="text-xs text-[#6E5849]">Histori lengkap seluruh pergerakan bahan baku (Stock In pembelian, pemotongan otomatis POS, Stock Out manual, Void, dan penyesuaian Opname).</p>
+        <p class="text-xs text-[#6E5849]">Histori lengkap pergerakan bahan baku (Stock In pembelian, pemotongan otomatis POS, Stock Out manual, Void, dan Opname).</p>
       </div>
-      <div class="w-52">
-        <select id="whMoveTypeFilter" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
-          <option value="all" ${movementTypeFilter === 'all' ? 'selected' : ''}>Semua Tipe Mutasi</option>
-          <option value="stock_in" ${movementTypeFilter === 'stock_in' ? 'selected' : ''}>Stock In (Pembelian/Void)</option>
-          <option value="stock_out" ${movementTypeFilter === 'stock_out' ? 'selected' : ''}>Stock Out (POS/Manual)</option>
-          <option value="stock_opname" ${movementTypeFilter === 'stock_opname' ? 'selected' : ''}>Stok Opname</option>
+      <div class="px-3.5 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card text-xs self-start">
+        <span class="text-[#6E5849]">Total Mutasi:</span>
+        <strong class="font-finance text-[#3E2415] ml-1">${pagination.total} baris</strong>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card p-4 animate-fade-up">
+      <form id="whMovementsFilterForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+        <input name="search" type="text" placeholder="Cari bahan, petugas, catatan..." value="${escapeHtml(movementsFilter.search)}" class="lg:col-span-2 px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+        <select name="raw_material_id" data-s2-skip class="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">
+          <option value="all">Semua Bahan Baku</option>
+          ${materials.map((m) => `<option value="${m.id}" ${String(movementsFilter.rawMaterialId) === String(m.id) ? 'selected' : ''}>${escapeHtml(m.name)} (${escapeHtml(m.unit)})</option>`).join('')}
         </select>
-      </div>
+        <select name="type" data-s2-skip class="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">
+          <option value="all" ${movementsFilter.type === 'all' ? 'selected' : ''}>Semua Tipe</option>
+          <option value="stock_in" ${movementsFilter.type === 'stock_in' ? 'selected' : ''}>Stock In (Beli/Void)</option>
+          <option value="stock_out" ${movementsFilter.type === 'stock_out' ? 'selected' : ''}>Stock Out (POS/Manual)</option>
+          <option value="stock_opname" ${movementsFilter.type === 'stock_opname' ? 'selected' : ''}>Stok Opname</option>
+        </select>
+        <input name="start_date" type="date" value="${escapeHtml(movementsFilter.startDate)}" title="Tanggal mulai" class="px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+        <div class="flex gap-1.5">
+          <input name="end_date" type="date" value="${escapeHtml(movementsFilter.endDate)}" title="Tanggal selesai" class="min-w-0 flex-1 px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+          <button type="submit" class="px-3 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold shrink-0">Filter</button>
+          <button id="whMoveResetBtn" type="button" title="Reset Filter" class="px-2.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#6E5849] shrink-0">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </form>
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
       <div class="overflow-x-auto">
-        <table id="whMovementsTable" class="w-full text-left border-collapse min-w-[780px]">
+        <table id="whMovementsTable" data-dt-skip class="w-full text-left border-collapse min-w-[780px]">
           <thead>
             <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
               <th class="py-3 pl-5 pr-3">Waktu</th>
@@ -846,42 +899,84 @@ export async function renderWarehouseMovementsView(container) {
             </tr>
           </thead>
           <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
-            ${moves
-              .map((mv) => {
-                const target = getMovementTargetView(mv);
-                const badge = getMovementBadge(mv);
-                return `
-                <tr class="hover:bg-[#FAF6F0]/80">
-                  <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(mv.created_at) || 0}">${escapeHtml(formatDateTime(mv.created_at))}</td>
-                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
-                  <td class="py-3 px-3">
-                    <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap ${badge.cls}">${badge.text}</span>
-                  </td>
-                  <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(mv.qty) || 0}">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
-                  <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(mv.stock_before) || 0}">${mv.stock_before}</td>
-                  <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(mv.stock_after) || 0}">${mv.stock_after}</td>
-                  <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
-                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
-                  <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                    <button data-nav-view="${target.view}" class="mv-nav inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold transition-colors">
-                      <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> ${target.label}
-                    </button>
-                  </td>
-                </tr>`;
-              })
-              .join('')}
+            ${
+              moves.length === 0
+                ? `<tr><td colspan="9" class="py-10 text-center text-[#6E5849]">Tidak ada mutasi gudang yang cocok dengan filter.</td></tr>`
+                : moves
+                    .map((mv) => {
+                      const target = getMovementTargetView(mv);
+                      const badge = getMovementBadge(mv);
+                      return `
+                      <tr class="hover:bg-[#FAF6F0]/80">
+                        <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap">${escapeHtml(formatDateTime(mv.created_at))}</td>
+                        <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(mv.raw_material?.name || '-')}</td>
+                        <td class="py-3 px-3">
+                          <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap ${badge.cls}">${badge.text}</span>
+                        </td>
+                        <td class="py-3 px-3 text-right font-finance font-bold">${mv.qty} ${escapeHtml(mv.raw_material?.unit || '')}</td>
+                        <td class="py-3 px-3 text-right font-finance text-[#6E5849]">${mv.stock_before}</td>
+                        <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]">${mv.stock_after}</td>
+                        <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
+                        <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
+                        <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <button data-nav-view="${target.view}" class="mv-nav inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold transition-colors">
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> ${target.label}
+                          </button>
+                        </td>
+                      </tr>`;
+                    })
+                    .join('')
+            }
           </tbody>
         </table>
+      </div>
+      <div class="px-5 py-3 bg-[#FAF6F0] border-t border-[#E5DACB] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#6E5849]">
+        <span>Menampilkan <strong class="text-[#3E2415] font-finance">${pagination.from}–${pagination.to}</strong> dari <strong class="text-[#3E2415] font-finance">${pagination.total}</strong> mutasi</span>
+        <div class="flex items-center gap-2">
+          <button id="whMovePrevBtn" type="button" ${pagination.current_page <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-[#E5DACB] bg-white hover:bg-[#F3ECE1] disabled:opacity-40 font-semibold text-[#3E2415]">Sebelumnya</button>
+          <span class="font-finance font-bold text-[#3E2415]">Hal ${pagination.current_page} / ${pagination.last_page}</span>
+          <button id="whMoveNextBtn" type="button" ${pagination.current_page >= pagination.last_page ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-[#E5DACB] bg-white hover:bg-[#F3ECE1] disabled:opacity-40 font-semibold text-[#3E2415]">Berikutnya</button>
+        </div>
       </div>
     </section>
   `;
 
   refreshIcons();
-  enhanceContainerUI(container);
 
-  document.getElementById('whMoveTypeFilter')?.addEventListener('change', (e) => {
-    movementTypeFilter = e.target.value;
+  document.getElementById('whMovementsFilterForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target;
+    movementsFilter.search = f.search.value.trim();
+    movementsFilter.rawMaterialId = f.raw_material_id.value;
+    movementsFilter.type = f.type.value;
+    movementsFilter.startDate = f.start_date.value;
+    movementsFilter.endDate = f.end_date.value;
+    movementsFilter.page = 1;
     reload();
+  });
+
+  document.getElementById('whMoveResetBtn')?.addEventListener('click', () => {
+    movementsFilter.search = '';
+    movementsFilter.rawMaterialId = 'all';
+    movementsFilter.type = 'all';
+    movementsFilter.startDate = '';
+    movementsFilter.endDate = '';
+    movementsFilter.page = 1;
+    reload();
+  });
+
+  document.getElementById('whMovePrevBtn')?.addEventListener('click', () => {
+    if (movementsFilter.page > 1) {
+      movementsFilter.page--;
+      reload();
+    }
+  });
+
+  document.getElementById('whMoveNextBtn')?.addEventListener('click', () => {
+    if (movementsFilter.page < pagination.last_page) {
+      movementsFilter.page++;
+      reload();
+    }
   });
 
   document.getElementById('whMovementsTable')?.addEventListener('click', (e) => {

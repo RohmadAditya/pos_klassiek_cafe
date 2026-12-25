@@ -107,9 +107,9 @@
 
           <!-- Notification Bell -->
           <div class="relative">
-            <button id="notifToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('notifDropdown')" data-tooltip="Notifikasi Sistem" data-tooltip-pos="bottom" class="relative w-9 h-9 rounded-xl flex items-center justify-center text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1] transition-colors">
+            <button id="notifToggleBtn" onclick="window.KlassiekApp?.toggleDropdown('notifDropdown')" data-tooltip="Notifikasi Sistem & Stok Menipis" data-tooltip-pos="bottom" class="relative w-9 h-9 rounded-xl flex items-center justify-center text-[#6E5849] hover:text-[#3E2415] hover:bg-[#F3ECE1] transition-colors">
               <i data-lucide="bell" class="w-[18px] h-[18px]"></i>
-              <span id="notifDot" class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-[#B87A3D] ring-2 ring-white"></span>
+              <span id="notifDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#B91C1C] text-white text-[10px] font-bold font-finance leading-[18px] text-center ring-2 ring-white">0</span>
             </button>
             <div id="notifDropdown" class="dropdown-panel hidden fixed sm:absolute right-3 left-3 sm:left-auto sm:right-0 top-[64px] sm:top-[calc(100%+10px)] sm:w-96 bg-white rounded-2xl border border-[#E5DACB] shadow-float z-50 overflow-hidden">
               <div class="px-4 py-3 bg-[#F3ECE1]/70 border-b border-[#E5DACB] flex items-center justify-between">

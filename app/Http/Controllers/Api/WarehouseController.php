@@ -47,6 +47,58 @@ class WarehouseController extends Controller
         ]);
     }
 
+    public function movements(Request $request): JsonResponse
+    {
+        $perPage = max(10, min(100, (int) $request->query('per_page', 30)));
+        $query = WarehouseMovement::with(['rawMaterial', 'user'])->latest('created_at')->latest('id');
+
+        if ($materialId = $request->query('raw_material_id')) {
+            if ($materialId !== 'all') {
+                $query->where('raw_material_id', (int) $materialId);
+            }
+        }
+
+        if ($type = $request->query('type')) {
+            if ($type !== 'all') {
+                $query->where('type', $type);
+            }
+        }
+
+        if ($startDate = $request->query('start_date')) {
+            $start = \Carbon\Carbon::parse($startDate, config('app.timezone'))->startOfDay();
+            $query->where('created_at', '>=', $start);
+        }
+
+        if ($endDate = $request->query('end_date')) {
+            $end = \Carbon\Carbon::parse($endDate, config('app.timezone'))->endOfDay();
+            $query->where('created_at', '<=', $end);
+        }
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('notes', 'like', "%{$search}%")
+                    ->orWhere('reference_type', 'like', "%{$search}%")
+                    ->orWhereHas('rawMaterial', fn ($mq) => $mq->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        return response()->json([
+            'movements' => collect($paginator->items())->values(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+            'raw_materials' => RawMaterial::orderBy('name')->get(['id', 'code', 'name', 'unit']),
+        ]);
+    }
+
     public function stockOut(Request $request, InventoryService $inventory): JsonResponse
     {
         $validated = $request->validate([
