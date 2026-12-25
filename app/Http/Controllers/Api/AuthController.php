@@ -141,7 +141,7 @@ class AuthController extends Controller
                 'status' => $r->stockStatus(),
             ])->values(),
             'promos' => Promo::orderBy('name')->get(),
-            'suppliers' => $user->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER, User::ROLE_SPV)
+            'suppliers' => $user->hasPermission('master_suppliers.read', 'purchases_stock_in.read')
                 ? Supplier::orderBy('name')->get()
                 : [],
             'payment_methods' => PaymentMethod::with('cashBankAccount')
@@ -162,7 +162,10 @@ class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role,
+            'permissions' => $user->effectivePermissions(),
+            'has_custom_permissions' => $user->hasCustomPermissions(),
             'can_see_hpp' => $user->canSeeHpp(),
+            'can_authorize_void' => $user->hasPermission('special.authorize_void'),
             'is_active' => $user->is_active,
         ];
     }

@@ -13,13 +13,17 @@ class PurchaseController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $isKasir = $request->user()->role === 'kasir';
+        $user = $request->user();
+        $canStockIn = $user->hasPermission('purchases_stock_in.read');
+        $canNonStock = $user->hasPermission('purchases_non_stock.read');
 
         $query = Purchase::with(['items.rawMaterial', 'supplier', 'user', 'cashBankAccount', 'voidAuthorizedByUser'])
             ->latest('purchase_date');
 
-        if ($isKasir) {
+        if ($canNonStock && ! $canStockIn) {
             $query->where('expense_type', 'operational_petty_cash');
+        } elseif ($canStockIn && ! $canNonStock) {
+            $query->where('expense_type', 'raw_material_stock');
         } elseif ($type = $request->query('expense_type')) {
             if ($type !== 'all') {
                 $query->where('expense_type', $type);
@@ -33,7 +37,7 @@ class PurchaseController extends Controller
         }
 
         $accountsQuery = CashBankAccount::where('is_active', true)->orderBy('id');
-        if ($isKasir) {
+        if (! $canStockIn && $user->role === 'kasir') {
             $accountsQuery->where('account_type', 'cash_drawer');
         }
 
@@ -62,16 +66,24 @@ class PurchaseController extends Controller
             'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
         ]);
 
-        if ($request->user()->role === 'kasir') {
-            if ($validated['expense_type'] !== 'operational_petty_cash') {
-                return response()->json(['message' => 'Kasir hanya diizinkan mencatat Operasional Non-Stock.'], 403);
-            }
-            if ($validated['funding_source'] !== 'cash_drawer') {
-                return response()->json(['message' => 'Kasir hanya dapat menggunakan sumber dana Kas Laci Kasir.'], 403);
-            }
+        $user = $request->user();
+        $requiredPerm = $validated['expense_type'] === 'raw_material_stock'
+            ? 'purchases_stock_in.create'
+            : 'purchases_non_stock.create';
+
+        if (! $user->hasPermission($requiredPerm)) {
+            return response()->json([
+                'message' => $validated['expense_type'] === 'raw_material_stock'
+                    ? 'Anda tidak memiliki akses menambah Stock In Bahan Baku.'
+                    : 'Anda tidak memiliki akses menambah Operasional Non-Stock.',
+            ], 403);
         }
 
-        $purchase = $inventory->createPurchase($request->user(), $validated);
+        if ($user->role === 'kasir' && ! $user->hasPermission('purchases_stock_in.create') && $validated['funding_source'] !== 'cash_drawer') {
+            return response()->json(['message' => 'Kasir hanya dapat menggunakan sumber dana Kas Laci Kasir.'], 403);
+        }
+
+        $purchase = $inventory->createPurchase($user, $validated);
 
         return response()->json([
             'message' => "Nota {$purchase->purchase_no} berhasil disimpan.",
@@ -81,8 +93,16 @@ class PurchaseController extends Controller
 
     public function void(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
     {
-        if ($request->user()->role === 'kasir' && $purchase->expense_type !== 'operational_petty_cash') {
-            return response()->json(['message' => 'Kasir hanya diizinkan melakukan void Operasional Non-Stock.'], 403);
+        $requiredPerm = $purchase->expense_type === 'raw_material_stock'
+            ? 'purchases_stock_in.delete'
+            : 'purchases_non_stock.delete';
+
+        if (! $request->user()->hasPermission($requiredPerm)) {
+            return response()->json([
+                'message' => $purchase->expense_type === 'raw_material_stock'
+                    ? 'Anda tidak memiliki akses melakukan void Stock In Bahan Baku.'
+                    : 'Anda tidak memiliki akses melakukan void Operasional Non-Stock.',
+            ], 403);
         }
 
         $validated = $request->validate([
@@ -100,6 +120,14 @@ class PurchaseController extends Controller
 
     public function update(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
     {
+        $currentPerm = $purchase->expense_type === 'raw_material_stock'
+            ? 'purchases_stock_in.update'
+            : 'purchases_non_stock.update';
+
+        if (! $request->user()->hasPermission($currentPerm)) {
+            return response()->json(['message' => 'Anda tidak memiliki akses mengubah nota ini.'], 403);
+        }
+
         $validated = $request->validate([
             'purchase_date' => ['nullable', 'date'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
@@ -114,6 +142,14 @@ class PurchaseController extends Controller
             'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
         ]);
 
+        $targetPerm = $validated['expense_type'] === 'raw_material_stock'
+            ? 'purchases_stock_in.update'
+            : 'purchases_non_stock.update';
+
+        if (! $request->user()->hasPermission($targetPerm)) {
+            return response()->json(['message' => 'Anda tidak memiliki akses mengubah ke tipe nota tersebut.'], 403);
+        }
+
         $updated = $inventory->updatePurchase($purchase, $request->user(), $validated);
 
         return response()->json([
@@ -124,6 +160,14 @@ class PurchaseController extends Controller
 
     public function destroy(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
     {
+        $requiredPerm = $purchase->expense_type === 'raw_material_stock'
+            ? 'purchases_stock_in.delete'
+            : 'purchases_non_stock.delete';
+
+        if (! $request->user()->hasPermission($requiredPerm)) {
+            return response()->json(['message' => 'Anda tidak memiliki akses menghapus nota ini.'], 403);
+        }
+
         $purNo = $purchase->purchase_no;
         $inventory->deletePurchase($purchase, $request->user());
 

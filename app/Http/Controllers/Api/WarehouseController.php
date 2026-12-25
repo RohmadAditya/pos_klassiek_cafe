@@ -32,11 +32,11 @@ class WarehouseController extends Controller
             $movementsQuery->where('raw_material_id', $materialId);
         }
 
-        $isKasir = $request->user()->role === User::ROLE_KASIR;
+        $canSeeAssetValue = $request->user()->hasPermission('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
 
         return response()->json([
             'raw_materials' => $materials,
-            'total_asset_value' => $isKasir ? null : round((float) $materials->sum('asset_value'), 2),
+            'total_asset_value' => $canSeeAssetValue ? round((float) $materials->sum('asset_value'), 2) : null,
             'movements' => $movementsQuery->limit(100)->get(),
         ]);
     }

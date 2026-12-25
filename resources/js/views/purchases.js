@@ -1,12 +1,12 @@
 import { apiFetch } from '../api.js';
-import { hasRole, refreshIcons, store } from '../state.js';
+import { can, hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, syncActiveShiftState } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
 
 function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials, suppliers, onDone) {
   const isEdit = Boolean(purchase);
-  const isKasir = hasRole('kasir');
+  const isKasir = hasRole('kasir') && !can('purchases_stock_in.create');
   const expenseType = purchase?.expense_type || defaultExpenseType || 'raw_material_stock';
   const isRaw = expenseType === 'raw_material_stock';
   const centralAccounts = accounts.filter((a) => a.account_type !== 'cash_drawer');
@@ -279,6 +279,10 @@ async function renderPurchaseSectionView(container, expenseType) {
   }
 
   const reload = () => renderPurchaseSectionView(container, expenseType);
+  const permPrefix = isRaw ? 'purchases_stock_in' : 'purchases_non_stock';
+  const canCreate = can(`${permPrefix}.create`);
+  const canUpdate = can(`${permPrefix}.update`);
+  const canDelete = can(`${permPrefix}.delete`);
 
   cleanupContainerUI(container);
   container.innerHTML = `
@@ -291,9 +295,13 @@ async function renderPurchaseSectionView(container, expenseType) {
             : 'Pengeluaran operasional non-stok (gas, es batu, perlengkapan, dll.) langsung tercatat sebagai Beban Operasional.'
         }</p>
       </div>
-      <button id="purAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${isRaw ? 'Catat Stock In Bahan Baku' : 'Catat Operasional Harian'}
-      </button>
+      ${
+        canCreate
+          ? `<button id="purAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+               <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${isRaw ? 'Catat Stock In Bahan Baku' : 'Catat Operasional Harian'}
+             </button>`
+          : ''
+      }
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
@@ -340,24 +348,29 @@ async function renderPurchaseSectionView(container, expenseType) {
                     ${
                       p.status === 'active'
                         ? `${
-                            hasRole('superadmin', 'owner', 'spv')
+                            canUpdate
                               ? `<button data-edit-pur="${p.id}" class="pur-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
                                  </button>`
                               : ''
                           }
-                           <button data-void-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-void-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B45309] hover:text-white text-[#B45309] font-semibold transition-colors">
-                             <i data-lucide="ban" class="w-3.5 h-3.5"></i> Void
-                           </button>`
+                          ${
+                            canDelete
+                              ? `<button data-void-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-void-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B45309] hover:text-white text-[#B45309] font-semibold transition-colors">
+                                   <i data-lucide="ban" class="w-3.5 h-3.5"></i> Void
+                                 </button>`
+                              : ''
+                          }`
                         : ''
                     }
                     ${
-                      hasRole('superadmin', 'owner', 'spv')
+                      canDelete
                         ? `<button data-del-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`
                         : ''
                     }
+                    ${!canUpdate && !canDelete ? '<span class="text-[#6E5849]">-</span>' : ''}
                   </td>
                 </tr>`
               )

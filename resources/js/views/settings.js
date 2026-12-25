@@ -1,13 +1,28 @@
 import { apiFetch } from '../api.js';
 import { outboxClear } from '../pwa/idb.js';
 import { applyBootstrapPayload, processOutboxSync } from '../pwa/sync.js';
-import { hasRole, refreshIcons, store } from '../state.js';
+import { can, hasRole, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
-import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
+import { closeModal, openConfirmDeleteModal, openModal, renderSidebar, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateTime } from '../utils/format.js';
+
+let cachedPermMeta = null;
+
+async function fetchPermissionsMeta() {
+  if (cachedPermMeta && cachedPermMeta.actorRole === store.user?.role) {
+    return cachedPermMeta.data;
+  }
+  const data = await apiFetch('/api/settings/permissions/meta');
+  cachedPermMeta = { actorRole: store.user?.role, data };
+  return data;
+}
 
 export async function renderUsersView(container) {
   const isSuper = hasRole('superadmin');
+  const canCreate = can('users.create');
+  const canUpdate = can('users.update');
+  const canDelete = can('users.delete');
+
   let users = [];
   try {
     const uResp = await apiFetch('/api/settings/users');
@@ -21,17 +36,21 @@ export async function renderUsersView(container) {
   container.innerHTML = `
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
       <div>
-        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Manajemen Pengguna & PIN Void</h1>
-        <p class="text-xs text-[#6E5849]">Kelola akun pengguna aplikasi (Kasir, SPV, Owner, Superadmin) dan otorisasi PIN Void.</p>
+        <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Manajemen Pengguna, Akses & PIN Void</h1>
+        <p class="text-xs text-[#6E5849]">Kelola akun pengguna aplikasi, atur hak akses CRUD per modul secara fleksibel, dan otorisasi PIN Void.</p>
       </div>
-      <button id="setAddUserBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Tambah Pengguna
-      </button>
+      ${
+        canCreate
+          ? `<button id="setAddUserBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+               <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Tambah Pengguna
+             </button>`
+          : ''
+      }
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
       <div class="overflow-x-auto">
-        <table id="usersIndexTable" class="w-full text-left border-collapse min-w-[740px]">
+        <table id="usersIndexTable" class="w-full text-left border-collapse min-w-[820px]">
           <thead>
             <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
               <th class="py-3 pl-5 pr-3">Nama Pengguna</th>
@@ -44,15 +63,31 @@ export async function renderUsersView(container) {
           </thead>
           <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
             ${users
-              .map(
-                (u) => `
+              .map((u) => {
+                const isTargetSuper = u.role === 'superadmin';
+                const isTargetOwner = u.role === 'owner';
+                const canManageTarget = isSuper || (!isTargetSuper && !isTargetOwner);
+                const canManagePin = canUpdate && u.can_authorize_void && (isSuper || !isTargetSuper);
+                const canEditTarget = canUpdate && (canManageTarget || String(u.id) === String(store.user?.id));
+                const canDeleteTarget = canDelete && canManageTarget && String(u.id) !== String(store.user?.id);
+
+                return `
                 <tr class="hover:bg-[#FAF6F0]/80">
                   <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(u.name)}</td>
                   <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(u.email)}</td>
-                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#B87A3D] text-[11px] font-bold uppercase">${escapeHtml(u.role)}</span></td>
+                  <td class="py-3 px-3">
+                    <div class="inline-flex items-center gap-1.5 flex-wrap">
+                      <span class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#B87A3D] text-[11px] font-bold uppercase">${escapeHtml(u.role)}</span>
+                      ${
+                        u.has_custom_permissions
+                          ? `<span class="px-1.5 py-0.5 rounded-md bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE] text-[10px] font-bold">Custom</span>`
+                          : ''
+                      }
+                    </div>
+                  </td>
                   <td class="py-3 px-3">
                     ${
-                      ['superadmin', 'owner', 'spv'].includes(u.role)
+                      u.can_authorize_void
                         ? `<span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
                             u.has_void_pin ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
                           }">${u.has_void_pin ? 'Terpasang' : 'Belum Diatur'}</span>`
@@ -66,25 +101,40 @@ export async function renderUsersView(container) {
                   </td>
                   <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
                     ${
-                      ['superadmin', 'owner', 'spv'].includes(u.role)
+                      isTargetSuper
+                        ? `<span title="Akun Superadmin selalu Full Access" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-[#6E5849] font-semibold cursor-default">
+                             <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#15803D]"></i> Full Access
+                           </span>`
+                        : canUpdate && canManageTarget
+                          ? `<button data-access-user="${u.id}" class="set-access-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7]/70 border border-[#B87A3D]/30 hover:bg-[#B87A3D] hover:text-white text-[#3E2415] font-semibold transition-colors">
+                               <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Akses
+                             </button>`
+                          : ''
+                    }
+                    ${
+                      canManagePin
                         ? `<button data-pin-user="${u.id}" data-pin-name="${escapeHtml(u.name)}" class="set-pin-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
                              <i data-lucide="lock" class="w-3.5 h-3.5 text-[#B87A3D]"></i> PIN Void
                            </button>`
                         : ''
                     }
-                    <button data-edit-user="${u.id}" class="set-edit-user inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                    </button>
                     ${
-                      String(u.id) !== String(store.user?.id)
+                      canEditTarget
+                        ? `<button data-edit-user="${u.id}" class="set-edit-user inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      canDeleteTarget
                         ? `<button data-del-user="${u.id}" class="set-del-user inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`
                         : ''
                     }
                   </td>
-                </tr>`
-              )
+                </tr>`;
+              })
               .join('')}
           </tbody>
         </table>
@@ -97,7 +147,20 @@ export async function renderUsersView(container) {
 
   document.getElementById('setAddUserBtn')?.addEventListener('click', () => openUserModal(null, isSuper, reload));
 
-  document.getElementById('usersIndexTable')?.addEventListener('click', (e) => {
+  document.getElementById('usersIndexTable')?.addEventListener('click', async (e) => {
+    const accessBtn = e.target.closest('.set-access-btn');
+    if (accessBtn) {
+      const u = users.find((x) => String(x.id) === String(accessBtn.dataset.accessUser));
+      if (!u) return;
+      try {
+        const meta = await fetchPermissionsMeta();
+        openUserPermissionsModal(u, meta, isSuper, reload);
+      } catch (err) {
+        showToast(err.message || 'Gagal memuat daftar modul akses.', 'error');
+      }
+      return;
+    }
+
     const editBtn = e.target.closest('.set-edit-user');
     if (editBtn) {
       const u = users.find((x) => String(x.id) === String(editBtn.dataset.editUser));
@@ -155,7 +218,8 @@ export async function renderUsersView(container) {
 }
 
 export async function renderSettingsView(container) {
-  const isSuper = hasRole('superadmin');
+  const canUpdateSettings = can('settings.update');
+  const canMaintain = can('special.system_maintenance');
   let settings = store.settings || {};
 
   try {
@@ -181,37 +245,41 @@ export async function renderSettingsView(container) {
         </div>
         <form id="settingsConfigForm" class="p-5 space-y-3.5 text-xs">
           <div class="grid grid-cols-2 gap-3">
-            <div><label class="block font-bold mb-1">Nama Outlet / Kafe</label><input name="cafe_name" value="${escapeHtml(settings.cafe_name || 'KLASSIEK')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-            <div><label class="block font-bold mb-1">Sub-Judul Struk</label><input name="cafe_subtitle" value="${escapeHtml(settings.cafe_subtitle || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+            <div><label class="block font-bold mb-1">Nama Outlet / Kafe</label><input name="cafe_name" value="${escapeHtml(settings.cafe_name || 'KLASSIEK')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
+            <div><label class="block font-bold mb-1">Sub-Judul Struk</label><input name="cafe_subtitle" value="${escapeHtml(settings.cafe_subtitle || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
           </div>
           <div class="grid grid-cols-2 gap-3">
-            <div><label class="block font-bold mb-1">Nomor Telepon</label><input name="cafe_phone" value="${escapeHtml(settings.cafe_phone || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+            <div><label class="block font-bold mb-1">Nomor Telepon</label><input name="cafe_phone" value="${escapeHtml(settings.cafe_phone || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
             <div><label class="block font-bold mb-1">Mode Printer Default</label>
-              <select name="printer_mode" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">
+              <select name="printer_mode" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60">
                 <option value="bluetooth_escpos" ${settings.printer_mode === 'bluetooth_escpos' ? 'selected' : ''}>Direct ESC/POS (Bluetooth 58mm)</option>
                 <option value="browser_print" ${settings.printer_mode === 'browser_print' ? 'selected' : ''}>Browser Print CSS (58mm)</option>
               </select>
             </div>
           </div>
-          <div><label class="block font-bold mb-1">Alamat Kafe</label><input name="cafe_address" value="${escapeHtml(settings.cafe_address || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-          <div><label class="block font-bold mb-1">Pesan Footer Struk</label><input name="receipt_footer" value="${escapeHtml(settings.receipt_footer || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
+          <div><label class="block font-bold mb-1">Alamat Kafe</label><input name="cafe_address" value="${escapeHtml(settings.cafe_address || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
+          <div><label class="block font-bold mb-1">Pesan Footer Struk</label><input name="receipt_footer" value="${escapeHtml(settings.receipt_footer || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
 
           <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block font-bold mb-1">Modal Tetap Laci (Rp)</label>
-              <input name="default_drawer_float" type="text" inputmode="decimal" data-an="currency" value="${escapeHtml(settings.default_drawer_float || '300000')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+              <input name="default_drawer_float" type="text" inputmode="decimal" data-an="currency" value="${escapeHtml(settings.default_drawer_float || '300000')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold disabled:opacity-60" />
             </div>
             <div>
               <label class="block font-bold mb-1">Tarif Pajak PB1 (%)</label>
-              <input name="pb1_rate" type="text" inputmode="decimal" data-an="decimal" data-an-max="50" value="${escapeHtml(settings.pb1_rate || '10')}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+              <input name="pb1_rate" type="text" inputmode="decimal" data-an="decimal" data-an-max="50" value="${escapeHtml(settings.pb1_rate || '10')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold disabled:opacity-60" />
             </div>
             <div class="flex flex-col justify-center gap-2 pt-3">
-              <label class="inline-flex items-center gap-2 font-semibold"><input name="pb1_enabled" type="checkbox" ${settings.pb1_enabled === '1' ? 'checked' : ''} class="accent-[#B87A3D]" /> Aktifkan PB1</label>
-              <label class="inline-flex items-center gap-2 font-semibold"><input name="auto_print" type="checkbox" ${settings.auto_print === '1' ? 'checked' : ''} class="accent-[#B87A3D]" /> Auto-Print</label>
+              <label class="inline-flex items-center gap-2 font-semibold"><input name="pb1_enabled" type="checkbox" ${settings.pb1_enabled === '1' ? 'checked' : ''} ${canUpdateSettings ? '' : 'disabled'} class="accent-[#B87A3D]" /> Aktifkan PB1</label>
+              <label class="inline-flex items-center gap-2 font-semibold"><input name="auto_print" type="checkbox" ${settings.auto_print === '1' ? 'checked' : ''} ${canUpdateSettings ? '' : 'disabled'} class="accent-[#B87A3D]" /> Auto-Print</label>
             </div>
           </div>
 
-          <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Simpan Pengaturan</button>
+          ${
+            canUpdateSettings
+              ? `<button type="submit" class="px-5 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Simpan Pengaturan</button>`
+              : `<p class="text-[11px] text-[#6E5849] italic">Mode lihat saja (tidak memiliki akses ubah pengaturan).</p>`
+          }
         </form>
       </div>
 
@@ -222,7 +290,7 @@ export async function renderSettingsView(container) {
         <div class="flex flex-wrap gap-2">
           <button id="setForceSyncBtn" class="px-3.5 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Sinkronisasi Sekarang</button>
           ${
-            isSuper
+            canMaintain
               ? `<button id="setBackupBtn" class="px-3.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] font-semibold">Backup JSON</button>
                  <button id="setResetBtn" class="px-3.5 py-2 rounded-xl bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold">Reset Data Default</button>`
               : ''
@@ -398,3 +466,361 @@ export async function renderActivityLogView(container) {
   refreshIcons();
   enhanceContainerUI(container);
 }
+
+function openUserPermissionsModal(user, meta, isSuper, onDone) {
+  const groups = meta?.groups || [];
+  const specials = meta?.special || [];
+  const presets = meta?.presets || {};
+  const availableRoles = (meta?.roles || []).filter((r) => isSuper || r !== 'superadmin');
+  const actorPermSet = new Set(isSuper ? [] : (store.user?.permissions || []));
+
+  const selectedSet = new Set(Array.isArray(user.permissions) ? user.permissions : []);
+
+  const canToggle = (key) => isSuper || actorPermSet.has(key);
+
+  const detectMatchingRole = () => {
+    for (const role of availableRoles) {
+      const preset = (presets[role] || []).filter((k) => canToggle(k));
+      const currentFiltered = Array.from(selectedSet).filter((k) => canToggle(k));
+      if (preset.length === currentFiltered.length && preset.every((k) => selectedSet.has(k))) {
+        return role;
+      }
+    }
+    return null;
+  };
+
+  const CRUD_COLS = [
+    { key: 'create', label: 'Create' },
+    { key: 'read', label: 'Read' },
+    { key: 'update', label: 'Update' },
+    { key: 'delete', label: 'Delete' },
+  ];
+
+  const roleLabels = {
+    superadmin: 'Superadmin',
+    owner: 'Owner',
+    spv: 'SPV',
+    kasir: 'Kasir',
+  };
+
+  const matchedInit = detectMatchingRole();
+
+  openModal(
+    `
+    <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between gap-3 shrink-0">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <i data-lucide="key-round" class="w-4 h-4 text-[#B87A3D] shrink-0"></i>
+          <h3 class="font-bold text-base truncate">Atur Akses Modul — ${escapeHtml(user.name)}</h3>
+          <span class="px-2 py-0.5 rounded-md bg-white/15 text-[#FAF6F0] text-[10px] font-bold uppercase">${escapeHtml(user.role)}</span>
+        </div>
+        <p class="text-[11px] text-[#E5DACB]/80 mt-0.5">Gunakan pintasan checklist role di bawah untuk mengisi cepat, lalu sesuaikan akses CRUD per modul secara manual.</p>
+      </div>
+      <button type="button" onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+
+    <form id="userPermissionsForm" class="flex flex-col flex-1 min-h-0">
+      <div class="p-5 overflow-y-auto space-y-5 text-xs flex-1">
+        <!-- Pintasan Checklist Role (Single Select) -->
+        <div class="p-3.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <p class="font-bold text-[#3E2415]">Pintasan Cepat Role</p>
+              <p class="text-[11px] text-[#6E5849]">Centang salah satu role untuk mengisi matriks otomatis sesuai standar role tersebut.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="permModeBadge" class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
+                matchedInit ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]'
+              }">${matchedInit ? `Preset: ${matchedInit.toUpperCase()}` : 'Custom'}</span>
+              <span id="permCountBadge" class="px-2 py-0.5 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-finance font-bold text-[10.5px]">${selectedSet.size} akses</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${availableRoles
+              .map(
+                (r) => `
+                <label class="perm-role-chip inline-flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer transition-colors ${
+                  matchedInit === r
+                    ? 'bg-[#3E2415] border-[#3E2415] text-white'
+                    : 'bg-white border-[#E5DACB] text-[#3E2415] hover:bg-[#F3ECE1]'
+                }">
+                  <input type="checkbox" data-role-shortcut="${r}" ${matchedInit === r ? 'checked' : ''} class="perm-role-checkbox accent-[#B87A3D] w-3.5 h-3.5 rounded" />
+                  <span class="font-bold text-[11.5px] uppercase tracking-wide">${escapeHtml(roleLabels[r] || r)}</span>
+                </label>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <!-- Matriks Akses Modul CRUD -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="font-bold text-sm text-[#3E2415]">Matriks Akses Modul (CRUD)</h4>
+            <div class="flex items-center gap-2">
+              <button type="button" id="permCheckAllBtn" class="px-2.5 py-1 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] text-[11px] font-semibold">Pilih Semua</button>
+              <button type="button" id="permClearAllBtn" class="px-2.5 py-1 rounded-lg border border-[#E5DACB] hover:bg-[#FAF6F0] text-[#6E5849] text-[11px] font-semibold">Kosongkan</button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${groups
+              .map(
+                (group) => `
+                <div class="rounded-xl border border-[#E5DACB] overflow-hidden" data-perm-group="${escapeHtml(group.key)}">
+                  <div class="px-3.5 py-2 bg-[#F3ECE1] border-b border-[#E5DACB] flex items-center justify-between">
+                    <span class="font-bold text-[11px] uppercase tracking-wider text-[#6E5849]">${escapeHtml(group.title)}</span>
+                    <div class="flex items-center gap-2">
+                      <button type="button" data-group-toggle="all" data-group-key="${escapeHtml(group.key)}" class="text-[10.5px] font-semibold text-[#B87A3D] hover:text-[#3E2415]">Semua</button>
+                      <span class="text-[#E5DACB]">|</span>
+                      <button type="button" data-group-toggle="none" data-group-key="${escapeHtml(group.key)}" class="text-[10.5px] font-semibold text-[#6E5849] hover:text-[#3E2415]">Hapus</button>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table data-dt-skip class="w-full text-left border-collapse">
+                      <thead>
+                        <tr class="border-b border-[#E5DACB]/60 text-[10.5px] font-bold text-[#6E5849] bg-[#FAF6F0]/60">
+                          <th class="py-2 pl-3.5 pr-2">Sub-Modul</th>
+                          ${CRUD_COLS.map((c) => `<th class="py-2 px-2 text-center w-[78px]">${c.label}</th>`).join('')}
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-[#E5DACB]/50">
+                        ${(group.modules || [])
+                          .map(
+                            (mod) => `
+                            <tr class="hover:bg-[#FAF6F0]/70" data-perm-module="${escapeHtml(mod.key)}">
+                              <td class="py-2 pl-3.5 pr-2 font-semibold text-[#3E2415]">${escapeHtml(mod.label)}</td>
+                              ${CRUD_COLS.map((col) => {
+                                const supported = (mod.actions || []).includes(col.key);
+                                if (!supported) {
+                                  return `<td class="py-2 px-2 text-center text-[#C4B5A5]">—</td>`;
+                                }
+                                const permKey = `${mod.key}.${col.key}`;
+                                const allowed = canToggle(permKey);
+                                const checked = selectedSet.has(permKey);
+                                const customLabel = mod.action_labels?.[col.key] || '';
+                                return `
+                                  <td class="py-2 px-2 text-center">
+                                    <label class="inline-flex items-center justify-center gap-1 ${allowed ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'}" title="${escapeHtml(allowed ? permKey : 'Anda tidak memiliki akses ini')}">
+                                      <input
+                                        type="checkbox"
+                                        data-perm-key="${escapeHtml(permKey)}"
+                                        data-module-key="${escapeHtml(mod.key)}"
+                                        data-action-key="${col.key}"
+                                        data-group-key="${escapeHtml(group.key)}"
+                                        ${checked ? 'checked' : ''}
+                                        ${allowed ? '' : 'disabled'}
+                                        class="perm-item-checkbox accent-[#B87A3D] w-4 h-4 rounded"
+                                      />
+                                      ${customLabel ? `<span class="text-[10px] font-semibold text-[#6E5849]">${escapeHtml(customLabel)}</span>` : ''}
+                                    </label>
+                                  </td>`;
+                              }).join('')}
+                            </tr>`
+                          )
+                          .join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <!-- Akses Khusus -->
+        <div class="space-y-2.5">
+          <h4 class="font-bold text-sm text-[#3E2415]">Akses Khusus</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${specials
+              .map((sp) => {
+                const allowed = canToggle(sp.key);
+                const checked = selectedSet.has(sp.key);
+                return `
+                  <label class="flex items-start gap-2.5 p-3 rounded-xl border transition-colors ${
+                    allowed
+                      ? 'bg-[#FAF6F0]/70 border-[#E5DACB] hover:bg-[#F3ECE1]/60 cursor-pointer'
+                      : 'bg-[#F3ECE1]/40 border-[#E5DACB]/60 opacity-50 cursor-not-allowed'
+                  }" title="${escapeHtml(allowed ? sp.key : 'Anda tidak memiliki akses ini')}">
+                    <input
+                      type="checkbox"
+                      data-perm-key="${escapeHtml(sp.key)}"
+                      data-is-special="1"
+                      ${checked ? 'checked' : ''}
+                      ${allowed ? '' : 'disabled'}
+                      class="perm-item-checkbox accent-[#B87A3D] w-4 h-4 mt-0.5 shrink-0 rounded"
+                    />
+                    <div class="min-w-0">
+                      <p class="font-bold text-[#3E2415] leading-snug">${escapeHtml(sp.label)}</p>
+                      <p class="text-[10.5px] text-[#6E5849] leading-snug mt-0.5">${escapeHtml(sp.description || '')}</p>
+                    </div>
+                  </label>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-white border-t border-[#E5DACB] flex items-center justify-between gap-3 shrink-0">
+        <p class="text-[11px] text-[#6E5849]">Perubahan C/U/D otomatis menyertakan akses <strong>Read</strong>.</p>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] text-xs font-semibold text-[#6E5849] hover:bg-[#FAF6F0]">Batal</button>
+          <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold">
+            <i data-lucide="check" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Simpan Akses
+          </button>
+        </div>
+      </div>
+    </form>
+  `,
+    'max-w-4xl'
+  );
+
+  const form = document.getElementById('userPermissionsForm');
+  if (!form) return;
+
+  const itemCheckboxes = () => Array.from(form.querySelectorAll('.perm-item-checkbox'));
+  const roleCheckboxes = () => Array.from(form.querySelectorAll('.perm-role-checkbox'));
+
+  const syncRoleIndicators = () => {
+    const matched = detectMatchingRole();
+    roleCheckboxes().forEach((cb) => {
+      const active = cb.dataset.roleShortcut === matched;
+      cb.checked = active;
+      const chip = cb.closest('.perm-role-chip');
+      if (chip) {
+        chip.className = `perm-role-chip inline-flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer transition-colors ${
+          active
+            ? 'bg-[#3E2415] border-[#3E2415] text-white'
+            : 'bg-white border-[#E5DACB] text-[#3E2415] hover:bg-[#F3ECE1]'
+        }`;
+      }
+    });
+
+    const modeBadge = document.getElementById('permModeBadge');
+    if (modeBadge) {
+      modeBadge.textContent = matched ? `Preset: ${matched.toUpperCase()}` : 'Custom';
+      modeBadge.className = `px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
+        matched ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]'
+      }`;
+    }
+
+    const countBadge = document.getElementById('permCountBadge');
+    if (countBadge) {
+      countBadge.textContent = `${selectedSet.size} akses`;
+    }
+  };
+
+  const applySetToDom = () => {
+    itemCheckboxes().forEach((cb) => {
+      if (!cb.disabled) {
+        cb.checked = selectedSet.has(cb.dataset.permKey);
+      }
+    });
+    syncRoleIndicators();
+  };
+
+  // Single-select role shortcut checklist
+  roleCheckboxes().forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (!cb.checked) {
+        // Keep current matrix as-is when unchecking shortcut
+        syncRoleIndicators();
+        return;
+      }
+      const role = cb.dataset.roleShortcut;
+      const preset = presets[role] || [];
+      selectedSet.clear();
+      preset.forEach((key) => {
+        if (canToggle(key)) selectedSet.add(key);
+      });
+      applySetToDom();
+    });
+  });
+
+  // Individual module/special checkbox with Read auto-sync
+  form.addEventListener('change', (e) => {
+    const cb = e.target.closest('.perm-item-checkbox');
+    if (!cb || cb.disabled) return;
+
+    const key = cb.dataset.permKey;
+    const modKey = cb.dataset.moduleKey;
+    const actKey = cb.dataset.actionKey;
+
+    if (cb.checked) {
+      selectedSet.add(key);
+      if (modKey && actKey && actKey !== 'read') {
+        const readKey = `${modKey}.read`;
+        const readCb = form.querySelector(`.perm-item-checkbox[data-perm-key="${readKey}"]`);
+        if (readCb && !readCb.disabled) {
+          selectedSet.add(readKey);
+          readCb.checked = true;
+        }
+      }
+    } else {
+      selectedSet.delete(key);
+      if (modKey && actKey === 'read') {
+        form.querySelectorAll(`.perm-item-checkbox[data-module-key="${modKey}"]`).forEach((sib) => {
+          if (!sib.disabled) {
+            selectedSet.delete(sib.dataset.permKey);
+            sib.checked = false;
+          }
+        });
+      }
+    }
+
+    syncRoleIndicators();
+  });
+
+  // Check/clear all buttons
+  document.getElementById('permCheckAllBtn')?.addEventListener('click', () => {
+    itemCheckboxes().forEach((cb) => {
+      if (!cb.disabled) selectedSet.add(cb.dataset.permKey);
+    });
+    applySetToDom();
+  });
+
+  document.getElementById('permClearAllBtn')?.addEventListener('click', () => {
+    itemCheckboxes().forEach((cb) => {
+      if (!cb.disabled) selectedSet.delete(cb.dataset.permKey);
+    });
+    applySetToDom();
+  });
+
+  // Per-group toggle buttons
+  form.querySelectorAll('[data-group-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const groupKey = btn.dataset.groupKey;
+      const mode = btn.dataset.groupToggle;
+      form.querySelectorAll(`.perm-item-checkbox[data-group-key="${groupKey}"]`).forEach((cb) => {
+        if (cb.disabled) return;
+        if (mode === 'all') selectedSet.add(cb.dataset.permKey);
+        else selectedSet.delete(cb.dataset.permKey);
+      });
+      applySetToDom();
+    });
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await withSubmitGuard(form, async () => {
+      try {
+        const resp = await apiFetch(`/api/settings/users/${user.id}/permissions`, {
+          method: 'PUT',
+          body: JSON.stringify({ permissions: Array.from(selectedSet) }),
+        });
+
+        if (String(user.id) === String(store.user?.id)) {
+          const boot = await apiFetch('/api/bootstrap');
+          await applyBootstrapPayload(boot);
+          renderSidebar();
+        }
+
+        closeModal();
+        showToast(resp.message, 'success');
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+

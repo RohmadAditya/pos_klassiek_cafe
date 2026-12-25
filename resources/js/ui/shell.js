@@ -1,4 +1,4 @@
-import { store, refreshIcons, hasRole } from '../state.js';
+import { store, refreshIcons, can } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI } from './plugins.js';
 import { escapeHtml, formatRupiah } from '../utils/format.js';
 import {
@@ -157,74 +157,68 @@ export function toggleDesktopCollapse() {
 }
 
 export function getNavGroupsForRole() {
-  const groups = [];
-
-  if (hasRole('superadmin', 'owner', 'spv')) {
-    groups.push({
+  const definitions = [
+    {
       key: 'main',
       title: 'Utama',
-      items: [{ id: 'dashboard', label: 'Dashboard', icon: 'layout-grid' }],
-    });
-  }
-
-  groups.push({
-    key: 'ops',
-    title: 'Operasional',
-    items: [
-      { id: 'pos', label: 'Kasir (POS)', icon: 'shopping-bag' },
-      { id: 'history', label: 'Riwayat & Void', icon: 'receipt-text' },
-      { id: 'shift', label: 'Buka / Tutup Shift', icon: 'clock' },
-      { id: 'purchases-non-stock', label: 'Operasional Harian', icon: 'banknote' },
-    ],
-  });
-
-  const logItems = [];
-  if (hasRole('superadmin', 'owner', 'spv')) {
-    logItems.push({ id: 'purchases-stock-in', label: 'Stock In Bahan Baku', icon: 'truck' });
-  }
-  logItems.push({ id: 'warehouse', label: 'Stok Gudang', icon: 'warehouse' });
-  logItems.push({ id: 'warehouse-stock-out', label: 'Stock Out Bahan Baku', icon: 'arrow-up-right' });
-  if (hasRole('superadmin', 'owner', 'spv')) {
-    logItems.push({ id: 'warehouse-opname', label: 'Stok Opname', icon: 'clipboard-list' });
-    logItems.push({ id: 'warehouse-movements', label: 'Kartu Mutasi Gudang', icon: 'arrow-left-right' });
-  }
-  groups.push({ key: 'logistics', title: 'Logistik & Inventori', items: logItems });
-
-  if (hasRole('superadmin', 'owner', 'spv')) {
-    groups.push({
+      items: [{ id: 'dashboard', label: 'Dashboard', icon: 'layout-grid', perm: 'dashboard.read' }],
+    },
+    {
+      key: 'ops',
+      title: 'Operasional',
+      items: [
+        { id: 'pos', label: 'Kasir (POS)', icon: 'shopping-bag', perm: 'pos.read' },
+        { id: 'history', label: 'Riwayat & Void', icon: 'receipt-text', perm: 'history.read' },
+        { id: 'shift', label: 'Buka / Tutup Shift', icon: 'clock', perm: 'shift.read' },
+        { id: 'purchases-non-stock', label: 'Operasional Harian', icon: 'banknote', perm: 'purchases_non_stock.read' },
+      ],
+    },
+    {
+      key: 'logistics',
+      title: 'Logistik & Inventori',
+      items: [
+        { id: 'purchases-stock-in', label: 'Stock In Bahan Baku', icon: 'truck', perm: 'purchases_stock_in.read' },
+        { id: 'warehouse', label: 'Stok Gudang', icon: 'warehouse', perm: 'warehouse.read' },
+        { id: 'warehouse-stock-out', label: 'Stock Out Bahan Baku', icon: 'arrow-up-right', perm: 'warehouse_stock_out.read' },
+        { id: 'warehouse-opname', label: 'Stok Opname', icon: 'clipboard-list', perm: 'warehouse_opname.read' },
+        { id: 'warehouse-movements', label: 'Kartu Mutasi Gudang', icon: 'arrow-left-right', perm: 'warehouse_movements.read' },
+      ],
+    },
+    {
       key: 'master',
       title: 'Data Master',
       items: [
-        { id: 'master-categories', label: 'Master Kategori', icon: 'layers' },
-        { id: 'master-products', label: 'Master Menu & Produk', icon: 'coffee' },
-        { id: 'master-raw-materials', label: 'Master Bahan Baku', icon: 'package' },
-        { id: 'master-promos', label: 'Master Promo', icon: 'tag' },
-        { id: 'master-suppliers', label: 'Master Supplier', icon: 'building-2' },
-        { id: 'master-payment-methods', label: 'Master Metode Bayar', icon: 'credit-card' },
-        { id: 'master-addons', label: 'Master Varian & Add-On', icon: 'sliders' },
+        { id: 'master-categories', label: 'Master Kategori', icon: 'layers', perm: 'master_categories.read' },
+        { id: 'master-products', label: 'Master Menu & Produk', icon: 'coffee', perm: 'master_products.read' },
+        { id: 'master-raw-materials', label: 'Master Bahan Baku', icon: 'package', perm: 'master_raw_materials.read' },
+        { id: 'master-promos', label: 'Master Promo', icon: 'tag', perm: 'master_promos.read' },
+        { id: 'master-suppliers', label: 'Master Supplier', icon: 'building-2', perm: 'master_suppliers.read' },
+        { id: 'master-payment-methods', label: 'Master Metode Bayar', icon: 'credit-card', perm: 'master_payment_methods.read' },
+        { id: 'master-addons', label: 'Master Varian & Add-On', icon: 'sliders', perm: 'master_addons.read' },
       ],
-    });
-
-    groups.push({
+    },
+    {
       key: 'reports',
       title: 'Laporan',
-      items: [{ id: 'reports', label: 'Pusat Laporan', icon: 'bar-chart-3' }],
-    });
-  }
-
-  if (hasRole('superadmin', 'owner')) {
-    groups.push({
+      items: [{ id: 'reports', label: 'Pusat Laporan', icon: 'bar-chart-3', perm: 'reports.read' }],
+    },
+    {
       key: 'system',
       title: 'Sistem & Audit',
       items: [
-        { id: 'users', label: 'Manajemen Pengguna', icon: 'users' },
-        { id: 'settings', label: 'Pengaturan Sistem', icon: 'settings' },
-        { id: 'activity-log', label: 'Log Aktivitas', icon: 'shield-check' },
+        { id: 'users', label: 'Manajemen Pengguna', icon: 'users', perm: 'users.read' },
+        { id: 'settings', label: 'Pengaturan Sistem', icon: 'settings', perm: 'settings.read' },
+        { id: 'activity-log', label: 'Log Aktivitas', icon: 'shield-check', perm: 'activity_log.read' },
       ],
-    });
-  }
+    },
+  ];
 
-  return groups;
+  return definitions
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => can(item.perm)),
+    }))
+    .filter((group) => group.items.length > 0);
 }
 
 export function renderSidebar() {

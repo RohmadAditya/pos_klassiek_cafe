@@ -50,50 +50,79 @@ Route::get('/manifest.webmanifest', function () {
     ], 200, ['Content-Type' => 'application/manifest+json; charset=utf-8']);
 });
 
-Route::get('/pos', fn (Request $r) => $renderShell($r, 'pos'));
-Route::get('/riwayat', fn (Request $r) => $renderShell($r, 'history'));
-Route::get('/shift', fn (Request $r) => $renderShell($r, 'shift'));
-Route::get('/gudang', fn (Request $r) => $renderShell($r, 'warehouse'));
-Route::get('/gudang/stock-out', fn (Request $r) => $renderShell($r, 'warehouse-stock-out'));
+Route::get('/pos', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasPermission('pos.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Kasir (POS).');
+    }
+    return $renderShell($r, 'pos');
+});
+
+Route::get('/riwayat', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasPermission('history.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Riwayat & Void.');
+    }
+    return $renderShell($r, 'history');
+});
+
+Route::get('/shift', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasPermission('shift.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Shift.');
+    }
+    return $renderShell($r, 'shift');
+});
+
+Route::get('/gudang', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasPermission('warehouse.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Stok Gudang.');
+    }
+    return $renderShell($r, 'warehouse');
+});
+
+Route::get('/gudang/stock-out', function (Request $r) use ($renderShell) {
+    if ($r->user() && ! $r->user()->hasPermission('warehouse_stock_out.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Stock Out Bahan Baku.');
+    }
+    return $renderShell($r, 'warehouse-stock-out');
+});
 
 Route::get('/gudang/opname', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Kasir tidak memiliki akses ke modul Stok Opname.');
+    if ($r->user() && ! $r->user()->hasPermission('warehouse_opname.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Stok Opname.');
     }
     return $renderShell($r, 'warehouse-opname');
 });
 
 Route::get('/gudang/mutasi', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Kasir tidak memiliki akses ke Kartu Mutasi Gudang.');
+    if ($r->user() && ! $r->user()->hasPermission('warehouse_movements.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke Kartu Mutasi Gudang.');
     }
     return $renderShell($r, 'warehouse-movements');
 });
 
 Route::get('/dashboard', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Kasir tidak memiliki akses ke modul Dashboard.');
+    if ($r->user() && ! $r->user()->hasPermission('dashboard.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Dashboard.');
     }
     return $renderShell($r, 'dashboard');
 });
 
 Route::get('/pembelian', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
+    if ($r->user() && ! $r->user()->hasPermission('purchases_stock_in.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
     }
     return $renderShell($r, 'purchases-stock-in');
 });
 
 Route::get('/gudang/stock-in', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
+    if ($r->user() && ! $r->user()->hasPermission('purchases_stock_in.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Stock In Bahan Baku.');
     }
     return $renderShell($r, 'purchases-stock-in');
 });
 
 Route::get('/operasional-non-stock', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv', 'kasir')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Operasional Harian.');
+    if ($r->user() && ! $r->user()->hasPermission('purchases_non_stock.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Operasional Harian.');
     }
     return $renderShell($r, 'purchases-non-stock');
 });
@@ -120,53 +149,54 @@ Route::get('/kas-bank/non-kasir', function (Request $r) use ($renderShell) {
 });
 
 Route::get('/master/{section?}', function (Request $r, ?string $section = 'products') use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner', 'spv')) {
-        abort(403, '403 Forbidden: Peran Anda tidak memiliki akses ke modul Master.');
-    }
     $map = [
-        'categories' => 'master-categories',
-        'products' => 'master-products',
-        'raw_materials' => 'master-raw-materials',
-        'raw-materials' => 'master-raw-materials',
-        'promos' => 'master-promos',
-        'suppliers' => 'master-suppliers',
-        'payment_methods' => 'master-payment-methods',
-        'payment-methods' => 'master-payment-methods',
-        'addons' => 'master-addons',
+        'categories' => ['view' => 'master-categories', 'perm' => 'master_categories.read'],
+        'products' => ['view' => 'master-products', 'perm' => 'master_products.read'],
+        'raw_materials' => ['view' => 'master-raw-materials', 'perm' => 'master_raw_materials.read'],
+        'raw-materials' => ['view' => 'master-raw-materials', 'perm' => 'master_raw_materials.read'],
+        'promos' => ['view' => 'master-promos', 'perm' => 'master_promos.read'],
+        'suppliers' => ['view' => 'master-suppliers', 'perm' => 'master_suppliers.read'],
+        'payment_methods' => ['view' => 'master-payment-methods', 'perm' => 'master_payment_methods.read'],
+        'payment-methods' => ['view' => 'master-payment-methods', 'perm' => 'master_payment_methods.read'],
+        'addons' => ['view' => 'master-addons', 'perm' => 'master_addons.read'],
     ];
-    return $renderShell($r, $map[$section ?? 'products'] ?? 'master-products');
+    $entry = $map[$section ?? 'products'] ?? $map['products'];
+    if ($r->user() && ! $r->user()->hasPermission($entry['perm'])) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Master ini.');
+    }
+    return $renderShell($r, $entry['view']);
 });
 
 Route::get('/laporan/{type?}', function (Request $r, ?string $type = null) use ($renderShell) {
     $user = $r->user();
     if ($user) {
-        if (! $user->hasRole('superadmin', 'owner', 'spv')) {
-            abort(403, '403 Forbidden: Kasir tidak memiliki akses ke modul Laporan.');
+        if (! $user->hasPermission('reports.read')) {
+            abort(403, '403 Forbidden: Anda tidak memiliki akses ke modul Laporan.');
         }
         if (in_array($type, ['laba-rugi', 'buku-besar', 'hpp-margin'], true) && ! $user->canSeeHpp()) {
-            abort(403, '403 Forbidden: Laporan keuangan sensitif hanya untuk Superadmin & Owner.');
+            abort(403, '403 Forbidden: Laporan keuangan sensitif memerlukan akses Lihat HPP.');
         }
     }
     return $renderShell($r, 'reports');
 });
 
 Route::get('/pengaturan', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner')) {
-        abort(403, '403 Forbidden: Pengaturan sistem hanya untuk Superadmin & Owner.');
+    if ($r->user() && ! $r->user()->hasPermission('settings.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke Pengaturan Sistem.');
     }
     return $renderShell($r, 'settings');
 });
 
 Route::get('/pengguna', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner')) {
-        abort(403, '403 Forbidden: Manajemen Pengguna hanya untuk Superadmin & Owner.');
+    if ($r->user() && ! $r->user()->hasPermission('users.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke Manajemen Pengguna.');
     }
     return $renderShell($r, 'users');
 });
 
 Route::get('/activity-log', function (Request $r) use ($renderShell) {
-    if ($r->user() && ! $r->user()->hasRole('superadmin', 'owner')) {
-        abort(403, '403 Forbidden: Log Aktivitas hanya untuk Superadmin & Owner.');
+    if ($r->user() && ! $r->user()->hasPermission('activity_log.read')) {
+        abort(403, '403 Forbidden: Anda tidak memiliki akses ke Log Aktivitas.');
     }
     return $renderShell($r, 'activity-log');
 });

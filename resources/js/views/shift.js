@@ -2,7 +2,7 @@ import { apiFetch } from '../api.js';
 import { buildShiftZReportLines } from '../pos/printer58mm.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { hasRole, refreshIcons, store } from '../state.js';
+import { can, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, setNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, openReceiptPreviewModal, renderSidebar, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah, generateUuid } from '../utils/format.js';
@@ -473,7 +473,9 @@ export async function renderShiftView(container) {
   }
 
   const active = store.activeShift;
-  const isOwnerOrSuper = hasRole('superadmin', 'owner');
+  const canCreateShift = can('shift.create');
+  const canUpdateShift = can('shift.update');
+  const canDeleteShift = can('shift.delete');
   const reload = () => renderShiftView(container);
 
   cleanupContainerUI(container);
@@ -490,18 +492,28 @@ export async function renderShiftView(container) {
         </div>
         ${
           !active
-            ? `<button id="openShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
-                 <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buka Shift Baru
-               </button>`
-            : `<button id="adjustShiftCashBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
-                 <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Tambah / Setor Kas
-               </button>
+            ? canCreateShift
+              ? `<button id="openShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
+                   <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buka Shift Baru
+                 </button>`
+              : ''
+            : `${
+                canUpdateShift
+                  ? `<button id="adjustShiftCashBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
+                       <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Tambah / Setor Kas
+                     </button>`
+                  : ''
+              }
                <button id="previewActiveZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
                  <i data-lucide="printer" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Pratinjau Z-Report
                </button>
-               <button id="closeShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shadow-xs">
-                 <i data-lucide="lock" class="w-3.5 h-3.5"></i> Tutup Shift ${escapeHtml(active.shift_code)}
-               </button>`
+               ${
+                 canUpdateShift
+                   ? `<button id="closeShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shadow-xs">
+                        <i data-lucide="lock" class="w-3.5 h-3.5"></i> Tutup Shift ${escapeHtml(active.shift_code)}
+                      </button>`
+                   : ''
+               }`
         }
       </div>
     </section>
@@ -663,11 +675,15 @@ export async function renderShiftView(container) {
                     <button data-zreport-id="${sh.id}" title="Cetak Z-Report" class="shift-z-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
                       <i data-lucide="printer" class="w-3.5 h-3.5"></i> Z-Report
                     </button>
-                    <button data-edit-id="${sh.id}" title="Edit Catatan" class="shift-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                    </button>
                     ${
-                      isOwnerOrSuper && sh.status === 'closed'
+                      canUpdateShift
+                        ? `<button data-edit-id="${sh.id}" title="Edit Catatan" class="shift-edit-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      canDeleteShift && sh.status === 'closed'
                         ? `<button data-del-id="${sh.id}" title="Hapus Sesi" class="shift-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`

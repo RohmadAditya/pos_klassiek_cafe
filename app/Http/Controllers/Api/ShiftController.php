@@ -20,7 +20,7 @@ class ShiftController extends Controller
         $user = $request->user();
         $query = Shift::with('user')->latest('opened_at');
 
-        if ($user->role === User::ROLE_KASIR) {
+        if (! $user->hasPermission('shift.delete', 'dashboard.read')) {
             $query->where(function ($q) use ($user) {
                 $q->where('user_id', $user->id)->orWhere('status', 'open');
             });
@@ -145,10 +145,6 @@ class ShiftController extends Controller
 
     public function destroy(Request $request, Shift $shift): JsonResponse
     {
-        if (! $request->user()->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)) {
-            return response()->json(['message' => '403 Forbidden: Hanya Owner atau Superadmin yang dapat menghapus sesi shift.'], 403);
-        }
-
         if ($shift->status === 'open') {
             return response()->json(['message' => 'Shift yang masih aktif tidak dapat dihapus. Tutup shift terlebih dahulu.'], 422);
         }

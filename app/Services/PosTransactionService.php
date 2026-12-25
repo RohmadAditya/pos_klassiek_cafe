@@ -110,8 +110,8 @@ class PosTransactionService
                 return $lockedShift->load('user');
             }
 
-            if ($actor->role === User::ROLE_KASIR && $lockedShift->user_id !== $actor->id) {
-                abort(403, 'Kasir hanya dapat menutup shift miliknya sendiri.');
+            if (! $actor->hasPermission('dashboard.read', 'special.authorize_void') && $lockedShift->user_id !== $actor->id) {
+                abort(403, 'Anda hanya dapat menutup shift milik Anda sendiri.');
             }
 
             $expectedCash = $this->computeExpectedCash($lockedShift);

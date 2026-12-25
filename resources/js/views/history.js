@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { refreshIcons, store } from '../state.js';
+import { can, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, syncActiveShiftState, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateTime, formatRupiah } from '../utils/format.js';
@@ -202,7 +202,7 @@ export async function renderHistoryView(container) {
                     <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak 58mm
                   </button>
                   ${
-                    s.status !== 'void'
+                    s.status !== 'void' && can('history.delete')
                       ? `<button data-void-uuid="${escapeHtml(s.client_uuid)}" class="hist-void-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                            <i data-lucide="ban" class="w-3.5 h-3.5"></i> Void
                          </button>`

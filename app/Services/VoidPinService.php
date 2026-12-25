@@ -22,12 +22,11 @@ class VoidPinService
 
         $authorizers = User::query()
             ->where('is_active', true)
-            ->whereIn('role', [User::ROLE_SUPERADMIN, User::ROLE_OWNER, User::ROLE_SPV])
             ->whereNotNull('void_pin_hash')
             ->get();
 
         foreach ($authorizers as $authorizer) {
-            if (Hash::check($pin, $authorizer->void_pin_hash)) {
+            if ($authorizer->canAuthorizeVoid() && Hash::check($pin, $authorizer->void_pin_hash)) {
                 return $authorizer;
             }
         }

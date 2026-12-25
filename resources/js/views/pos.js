@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { clearPosDraft, refreshIcons, savePosDraft, store } from '../state.js';
+import { can, clearPosDraft, refreshIcons, savePosDraft, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initAutoNumeric, initSelect2, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openModal, openSalePrintModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import {
@@ -313,14 +313,18 @@ export function renderPosView(container) {
 
           <!-- Dual Action Checkout Buttons -->
           <div class="space-y-2 pt-1">
-            <button id="posSubmitReceiptBtn" type="button" ${!hasShift || pos.cart.length === 0 ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2">
-              <i data-lucide="printer" class="w-4 h-4 text-[#B87A3D]"></i>
-              <span>Simpan & Cetak Struk 58mm</span>
-            </button>
-            <button id="posSubmitKitchenBtn" type="button" ${!hasShift || pos.cart.length === 0 ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2">
-              <i data-lucide="utensils" class="w-4 h-4"></i>
-              <span>Simpan, Cetak Struk & Tiket Bar/Dapur</span>
-            </button>
+            ${
+              can('pos.create')
+                ? `<button id="posSubmitReceiptBtn" type="button" ${!hasShift || pos.cart.length === 0 ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2">
+                     <i data-lucide="printer" class="w-4 h-4 text-[#B87A3D]"></i>
+                     <span>Simpan & Cetak Struk 58mm</span>
+                   </button>
+                   <button id="posSubmitKitchenBtn" type="button" ${!hasShift || pos.cart.length === 0 ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2">
+                     <i data-lucide="utensils" class="w-4 h-4"></i>
+                     <span>Simpan, Cetak Struk & Tiket Bar/Dapur</span>
+                   </button>`
+                : `<p class="text-[11px] text-center text-[#6E5849] italic py-2 rounded-xl bg-[#F3ECE1]">Mode lihat saja (tidak memiliki akses buat transaksi POS).</p>`
+            }
           </div>
         </div>
       </section>

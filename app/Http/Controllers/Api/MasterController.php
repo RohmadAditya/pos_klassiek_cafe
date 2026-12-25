@@ -94,11 +94,12 @@ class MasterController extends Controller
     public function productsStore(Request $request): JsonResponse
     {
         $user = $request->user();
+        $canSeeHpp = $user->canSeeHpp();
         $validated = $request->validate([
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'sku' => ['required', 'string', 'max:64', 'unique:products,sku'],
             'name' => ['required', 'string', 'max:150'],
-            'hpp_price' => ['required', 'numeric', 'min:0'],
+            'hpp_price' => [$canSeeHpp ? 'required' : 'nullable', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'min:0'],
             'has_variants' => ['nullable', 'boolean'],
             'is_available' => ['nullable', 'boolean'],
@@ -119,22 +120,25 @@ class MasterController extends Controller
             'name' => $validated['name'],
             'image_path' => $imagePath,
             'image_size_kb' => $imageSizeKb,
-            'hpp_price' => round((float) $validated['hpp_price'], 2),
+            'hpp_price' => $canSeeHpp ? round((float) ($validated['hpp_price'] ?? 0), 2) : 0.0,
             'price' => round((float) $validated['price'], 2),
             'has_variants' => $request->boolean('has_variants', true),
             'is_available' => $request->boolean('is_available', true),
         ])->load('category');
 
-        $this->auditLog->record($user, 'create_product', 'product', $product->id, null, [
+        $newLog = [
             'sku' => $product->sku,
             'name' => $product->name,
-            'hpp_price' => $product->hpp_price,
             'price' => $product->price,
-        ]);
+        ];
+        if ($canSeeHpp) {
+            $newLog['hpp_price'] = $product->hpp_price;
+        }
+        $this->auditLog->record($user, 'create_product', 'product', $product->id, null, $newLog);
 
         return response()->json([
             'message' => "Produk {$product->name} berhasil ditambahkan.",
-            'product' => $product->toSafeArray($user->canSeeHpp()),
+            'product' => $product->toSafeArray($canSeeHpp),
         ], 201);
     }
 
@@ -246,40 +250,48 @@ class MasterController extends Controller
 
     public function addonsStore(Request $request): JsonResponse
     {
+        $canSeeHpp = $request->user()->canSeeHpp();
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'hpp_price' => ['required', 'numeric', 'min:0'],
+            'hpp_price' => [$canSeeHpp ? 'required' : 'nullable', 'numeric', 'min:0'],
             'sell_price' => ['required', 'numeric', 'min:0'],
             'is_active' => ['boolean'],
         ]);
 
         $addon = ProductAddon::create([
             'name' => $validated['name'],
-            'hpp_price' => round((float) $validated['hpp_price'], 2),
+            'hpp_price' => $canSeeHpp ? round((float) ($validated['hpp_price'] ?? 0), 2) : 0.0,
             'sell_price' => round((float) $validated['sell_price'], 2),
             'is_active' => $request->boolean('is_active', true),
         ]);
 
-        return response()->json(['message' => 'Varian & Add-On ditambahkan.', 'addon' => $addon->toSafeArray(true)], 201);
+        return response()->json(['message' => 'Varian & Add-On ditambahkan.', 'addon' => $addon->toSafeArray($canSeeHpp)], 201);
     }
 
     public function addonsUpdate(Request $request, ProductAddon $addon): JsonResponse
     {
-        $validated = $request->validate([
+        $canSeeHpp = $request->user()->canSeeHpp();
+        $rules = [
             'name' => ['required', 'string', 'max:120'],
-            'hpp_price' => ['required', 'numeric', 'min:0'],
             'sell_price' => ['required', 'numeric', 'min:0'],
             'is_active' => ['boolean'],
-        ]);
+        ];
+        if ($canSeeHpp) {
+            $rules['hpp_price'] = ['required', 'numeric', 'min:0'];
+        }
+        $validated = $request->validate($rules);
 
-        $addon->update([
+        $data = [
             'name' => $validated['name'],
-            'hpp_price' => round((float) $validated['hpp_price'], 2),
             'sell_price' => round((float) $validated['sell_price'], 2),
             'is_active' => $request->boolean('is_active', $addon->is_active),
-        ]);
+        ];
+        if ($canSeeHpp && isset($validated['hpp_price'])) {
+            $data['hpp_price'] = round((float) $validated['hpp_price'], 2);
+        }
+        $addon->update($data);
 
-        return response()->json(['message' => 'Varian & Add-On diperbarui.', 'addon' => $addon->toSafeArray(true)]);
+        return response()->json(['message' => 'Varian & Add-On diperbarui.', 'addon' => $addon->toSafeArray($canSeeHpp)]);
     }
 
     public function addonsDestroy(ProductAddon $addon): JsonResponse

@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { precacheProductImages } from '../pwa/sync.js';
-import { canSeeHpp, hasRole, refreshIcons, store } from '../state.js';
+import { can, canSeeHpp, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg, renderUnitOptions } from '../utils/format.js';
@@ -47,7 +47,11 @@ const MASTER_META = {
 export async function renderMasterSectionView(container, section = 'products') {
   const meta = MASTER_META[section] || MASTER_META.products;
   const showHpp = canSeeHpp();
-  const isOwnerOrSuper = hasRole('superadmin', 'owner');
+  const permPrefix = `master_${section}`;
+  const canCreate = can(`${permPrefix}.create`);
+  const canUpdate = can(`${permPrefix}.update`);
+  const canDelete = can(`${permPrefix}.delete`);
+  const canRecipe = can('special.manage_recipes');
   const reload = () => renderMasterSectionView(container, section);
 
   cleanupContainerUI(container);
@@ -57,7 +61,7 @@ export async function renderMasterSectionView(container, section = 'products') {
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">${escapeHtml(meta.title)}</h1>
         <p class="text-xs text-[#6E5849]">${escapeHtml(meta.desc)}</p>
       </div>
-      <button id="masterAddBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+      <button id="masterAddBtn" class="${canCreate ? '' : 'hidden '}inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
         <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> ${escapeHtml(meta.addLabel)}
       </button>
     </section>
@@ -78,8 +82,6 @@ export async function renderMasterSectionView(container, section = 'products') {
       store.products = products;
       store.categories = categories;
       await precacheProductImages(products);
-
-      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
 
       body.innerHTML = `
         <div class="overflow-x-auto">
@@ -140,22 +142,27 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3.5 pl-4 pr-5 text-right whitespace-nowrap">
                       <div class="inline-flex items-center justify-end gap-1.5">
                         ${
-                          isOwnerOrSuper
+                          canRecipe
                             ? `<button data-recipe-prod="${p.id}" title="Atur Resep & HPP" class="m-recipe-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors">
                                  <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep
                                </button>`
                             : ''
                         }
-                        <button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold transition-colors">
-                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                        </button>
                         ${
-                          isOwnerOrSuper
+                          canUpdate
+                            ? `<button data-edit-prod="${p.id}" title="Edit Produk" class="m-edit-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold transition-colors">
+                                 <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                               </button>`
+                            : ''
+                        }
+                        ${
+                          canDelete
                             ? `<button data-del-prod="${p.id}" title="Hapus Produk" class="m-del-prod inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                                </button>`
                             : ''
                         }
+                        ${!canRecipe && !canUpdate && !canDelete ? '<span class="text-[#6E5849]">-</span>' : ''}
                       </div>
                     </td>
                   </tr>`;
@@ -196,7 +203,6 @@ export async function renderMasterSectionView(container, section = 'products') {
     } else if (section === 'categories') {
       const resp = await apiFetch('/api/master/categories');
       const items = resp.categories || [];
-      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
         <div class="overflow-x-auto">
           <table id="masterCategoriesTable" class="w-full text-left border-collapse">
@@ -212,9 +218,9 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3 font-finance" data-order="${Number(c.sort_order) || 0}">${c.sort_order}</td>
                     <td class="py-3 px-3 font-finance" data-order="${Number(c.products_count) || 0}">${c.products_count ?? 0}</td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
-                      isOwnerOrSuper
-                        ? `<button data-edit="${c.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                           <button data-del="${c.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                      canUpdate || canDelete
+                        ? `${canUpdate ? `<button data-edit="${c.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                           ${canDelete ? `<button data-del="${c.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
                         : '<span class="text-[#6E5849]">-</span>'
                     }</td>
                   </tr>`
@@ -247,7 +253,6 @@ export async function renderMasterSectionView(container, section = 'products') {
     } else if (section === 'addons') {
       const resp = await apiFetch('/api/master/addons');
       const items = resp.addons || [];
-      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
         <div class="overflow-x-auto">
           <table id="masterAddonsTable" class="w-full text-left border-collapse">
@@ -276,10 +281,10 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(a.sell_price) || 0}">${formatRupiah(a.sell_price)}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${a.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${a.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
-                      isOwnerOrSuper
-                        ? `<button data-recipe-addon="${a.id}" title="Atur Resep & HPP" class="m-recipe-addon inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors"><i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep</button>
-                           <button data-edit="${a.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                           <button data-del="${a.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                      canRecipe || canUpdate || canDelete
+                        ? `${canRecipe ? `<button data-recipe-addon="${a.id}" title="Atur Resep & HPP" class="m-recipe-addon inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#B87A3D] hover:text-white text-[#92400E] font-semibold transition-colors"><i data-lucide="flask-conical" class="w-3.5 h-3.5"></i> Resep</button>` : ''}
+                           ${canUpdate ? `<button data-edit="${a.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                           ${canDelete ? `<button data-del="${a.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
                         : '<span class="text-[#6E5849]">-</span>'
                     }</td>
                   </tr>`
@@ -335,8 +340,12 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.min_stock) || 0}">${r.min_stock}</td>
                     <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.last_buy_price) || 0}">${formatRupiah(r.last_buy_price)}</td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                      <button data-edit="${r.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                      <button data-del="${r.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
+                      ${
+                        canUpdate || canDelete
+                          ? `${canUpdate ? `<button data-edit="${r.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                             ${canDelete ? `<button data-del="${r.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
+                          : '<span class="text-[#6E5849]">-</span>'
+                      }
                     </td>
                   </tr>`
                 )
@@ -385,8 +394,12 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3 text-[11px] text-[#6E5849]">${p.valid_from ? formatDateOnly(p.valid_from) : '-'} s/d ${p.valid_until ? formatDateOnly(p.valid_until) : '-'}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${p.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${p.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                      <button data-edit="${p.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                      <button data-del="${p.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
+                      ${
+                        canUpdate || canDelete
+                          ? `${canUpdate ? `<button data-edit="${p.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                             ${canDelete ? `<button data-del="${p.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
+                          : '<span class="text-[#6E5849]">-</span>'
+                      }
                     </td>
                   </tr>`
                 )
@@ -418,7 +431,6 @@ export async function renderMasterSectionView(container, section = 'products') {
     } else if (section === 'suppliers') {
       const resp = await apiFetch('/api/master/suppliers');
       const items = resp.suppliers || [];
-      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
         <div class="overflow-x-auto">
           <table id="masterSuppliersTable" class="w-full text-left border-collapse">
@@ -434,9 +446,9 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3">${escapeHtml(s.supply_category || '-')}</td>
                     <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(s.address || '-')}</td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
-                      isOwnerOrSuper
-                        ? `<button data-edit="${s.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                           <button data-del="${s.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                      canUpdate || canDelete
+                        ? `${canUpdate ? `<button data-edit="${s.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                           ${canDelete ? `<button data-del="${s.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
                         : '<span class="text-[#6E5849]">-</span>'
                     }</td>
                   </tr>`
@@ -470,7 +482,6 @@ export async function renderMasterSectionView(container, section = 'products') {
       const resp = await apiFetch('/api/master/payment-methods');
       const items = resp.payment_methods || [];
       const accounts = resp.cash_bank_accounts || [];
-      if (!isOwnerOrSuper) addBtn?.classList.add('hidden');
       body.innerHTML = `
         <div class="overflow-x-auto">
           <table id="masterPaymentMethodsTable" class="w-full text-left border-collapse">
@@ -485,9 +496,9 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3">${pm.cash_flow_type === 'cash_drawer' ? 'Tunai — Masuk Laci Kasir' : 'Non-Tunai — Langsung ke Owner'}</td>
                     <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold ${pm.is_active ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}">${pm.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${
-                      isOwnerOrSuper
-                        ? `<button data-edit="${pm.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>
-                           <button data-del="${pm.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>`
+                      canUpdate || canDelete
+                        ? `${canUpdate ? `<button data-edit="${pm.id}" class="m-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit</button>` : ''}
+                           ${canDelete ? `<button data-del="${pm.id}" class="m-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>` : ''}`
                         : '<span class="text-[#6E5849]">-</span>'
                     }</td>
                   </tr>`
@@ -699,6 +710,7 @@ function openCategoryModal(item, onDone) {
 }
 
 function openAddonModal(item, onDone) {
+  const showHpp = canSeeHpp();
   openModal(`
     <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
       <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Varian & Add-On' : 'Tambah Varian & Add-On'}</h3>
@@ -706,8 +718,8 @@ function openAddonModal(item, onDone) {
     </div>
     <form id="mAddonForm" class="p-6 space-y-3 text-xs">
       <div><label class="block font-bold mb-1">Nama Add-On *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div class="grid grid-cols-2 gap-3">
-        <div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      <div class="grid ${showHpp ? 'grid-cols-2' : 'grid-cols-1'} gap-3">
+        ${showHpp ? `<div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
         <div><label class="block font-bold mb-1">Harga Jual Tambahan</label><input name="sell_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.sell_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
@@ -716,16 +728,17 @@ function openAddonModal(item, onDone) {
   document.getElementById('mAddonForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const payload = {
+      name: f.name.value.trim(),
+      sell_price: getNumericValue(f.sell_price, 0),
+      is_active: f.is_active.checked,
+    };
+    if (showHpp && f.hpp_price) payload.hpp_price = getNumericValue(f.hpp_price, 0);
     await withSubmitGuard(f, async () => {
       try {
         await apiFetch(item ? `/api/master/addons/${item.id}` : '/api/master/addons', {
           method: item ? 'PUT' : 'POST',
-          body: JSON.stringify({
-            name: f.name.value.trim(),
-            hpp_price: getNumericValue(f.hpp_price, 0),
-            sell_price: getNumericValue(f.sell_price, 0),
-            is_active: f.is_active.checked,
-          }),
+          body: JSON.stringify(payload),
         });
         closeModal();
         showToast('Add-On disimpan.', 'success');

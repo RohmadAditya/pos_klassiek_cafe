@@ -24,7 +24,7 @@ class ReportController extends Controller
             $reports->cashFlow(
                 $request->query('start_date'),
                 $request->query('end_date'),
-                $request->user()->role
+                $request->user()->canSeeHpp() ? 'owner' : 'spv'
             )
         );
     }
@@ -139,7 +139,7 @@ class ReportController extends Controller
                     fputcsv($out, [$row['product_name'], $row['category_name'], $row['qty_sold'], $row['unit_hpp_snapshot'], $row['total_hpp'], $row['total_sales'], $row['gross_profit'], $row['gross_margin_pct']]);
                 }
             } else {
-                $d = $reports->cashFlow($start, $end, $user->role);
+                $d = $reports->cashFlow($start, $end, $user->canSeeHpp() ? 'owner' : 'spv');
                 fputcsv($out, ['Kanal', 'Keterangan', 'Nominal']);
                 fputcsv($out, ['Kas Laci', 'Penjualan POS Tunai', $d['drawer_channel']['sales_in']]);
                 fputcsv($out, ['Kas Laci', 'Pembelian / Petty Cash Laci', -$d['drawer_channel']['purchases_out']]);

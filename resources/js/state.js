@@ -61,6 +61,8 @@ import {
   Copy,
   Banknote,
   FlaskConical,
+  Shield,
+  KeyRound,
 } from 'lucide';
 
 const LUCIDE_ICONS = {
@@ -125,6 +127,8 @@ const LUCIDE_ICONS = {
   Ban,
   Copy,
   FlaskConical,
+  Shield,
+  KeyRound,
 };
 
 export const store = {
@@ -199,8 +203,25 @@ export function destroyAllCharts() {
   });
 }
 
+export function can(permission) {
+  const user = store.user;
+  if (!user) return false;
+  if (user.role === 'superadmin') return true;
+  if (Array.isArray(user.permissions)) {
+    return user.permissions.includes(permission);
+  }
+  // Safe fallback for stale offline caches before permissions array existed
+  if (user.role === 'owner') return permission !== 'special.system_maintenance';
+  if (permission === 'special.see_hpp') return Boolean(user.can_see_hpp);
+  return false;
+}
+
+export function canAny(...permissions) {
+  return permissions.some((p) => can(p));
+}
+
 export function canSeeHpp() {
-  return store.user && (store.user.role === 'superadmin' || store.user.role === 'owner');
+  return can('special.see_hpp');
 }
 
 export function hasRole(...roles) {

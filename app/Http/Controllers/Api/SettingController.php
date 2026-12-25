@@ -17,6 +17,7 @@ use App\Models\StockOpname;
 use App\Models\User;
 use App\Models\WarehouseMovement;
 use App\Services\AuditLogService;
+use App\Services\PermissionRegistry;
 use Database\Seeders\DefaultDataSeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,16 +64,17 @@ class SettingController extends Controller
         ]);
     }
 
+    public function permissionsMeta(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $isSuper = $actor->role === User::ROLE_SUPERADMIN;
+
+        return response()->json(PermissionRegistry::metaPayload($isSuper));
+    }
+
     public function usersIndex(Request $request): JsonResponse
     {
-        $users = User::orderBy('id')->get()->map(fn (User $u) => [
-            'id' => $u->id,
-            'name' => $u->name,
-            'email' => $u->email,
-            'role' => $u->role,
-            'is_active' => $u->is_active,
-            'has_void_pin' => ! empty($u->void_pin_hash),
-        ]);
+        $users = User::orderBy('id')->get()->map(fn (User $u) => $this->formatUserRow($u));
 
         return response()->json(['users' => $users]);
     }
@@ -110,14 +112,7 @@ class SettingController extends Controller
 
         return response()->json([
             'message' => "Pengguna {$user->name} ditambahkan.",
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'is_active' => $user->is_active,
-                'has_void_pin' => ! empty($user->void_pin_hash),
-            ],
+            'user' => $this->formatUserRow($user),
         ], 201);
     }
 
@@ -158,14 +153,64 @@ class SettingController extends Controller
 
         return response()->json([
             'message' => "Pengguna {$user->name} diperbarui.",
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'is_active' => $user->is_active,
-                'has_void_pin' => ! empty($user->void_pin_hash),
-            ],
+            'user' => $this->formatUserRow($user),
+        ]);
+    }
+
+    public function usersUpdatePermissions(Request $request, User $user): JsonResponse
+    {
+        $actor = $request->user();
+
+        if ($user->role === User::ROLE_SUPERADMIN) {
+            return response()->json([
+                'message' => 'Akses akun Superadmin selalu terkunci penuh (Full Access) dan tidak dapat diubah.',
+            ], 422);
+        }
+
+        if ($actor->role !== User::ROLE_SUPERADMIN && in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER], true)) {
+            return response()->json([
+                'message' => 'Anda tidak diizinkan mengubah hak akses akun Superadmin atau Owner lain.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'permissions' => ['present', 'array'],
+            'permissions.*' => ['string'],
+        ]);
+
+        $normalized = PermissionRegistry::normalize($validated['permissions']);
+
+        // Non-superadmin cannot grant permissions they do not possess themselves
+        if ($actor->role !== User::ROLE_SUPERADMIN) {
+            $actorPermissions = $actor->effectivePermissions();
+            $disallowed = array_values(array_diff($normalized, $actorPermissions));
+            if (! empty($disallowed)) {
+                return response()->json([
+                    'message' => 'Anda tidak dapat memberikan hak akses yang tidak Anda miliki.',
+                    'disallowed_permissions' => $disallowed,
+                ], 403);
+            }
+        }
+
+        $oldEffective = $user->effectivePermissions();
+        $oldCustom = $user->permissions;
+
+        $user->permissions = $normalized;
+        $user->save();
+
+        $this->auditLog->record($actor, 'update_user_permissions', 'user', $user->id, [
+            'had_custom' => is_array($oldCustom),
+            'permissions_count' => count($oldEffective),
+            'permissions' => $oldEffective,
+        ], [
+            'target_user' => $user->name,
+            'permissions_count' => count($normalized),
+            'permissions' => $normalized,
+        ]);
+
+        return response()->json([
+            'message' => "Hak akses modul untuk {$user->name} berhasil disimpan.",
+            'user' => $this->formatUserRow($user),
         ]);
     }
 
@@ -206,8 +251,8 @@ class SettingController extends Controller
     public function updateVoidPin(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
-        if (! in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER, User::ROLE_SPV], true)) {
-            return response()->json(['message' => 'Kasir tidak memiliki otorisasi PIN Void.'], 422);
+        if (! $user->hasPermission('special.authorize_void')) {
+            return response()->json(['message' => 'Pengguna ini tidak memiliki akses Otorisasi Void. Aktifkan melalui tombol Akses terlebih dahulu.'], 422);
         }
 
         if ($actor->role !== User::ROLE_SUPERADMIN && $user->role === User::ROLE_SUPERADMIN) {
@@ -229,6 +274,21 @@ class SettingController extends Controller
         ]);
 
         return response()->json(['message' => "PIN Void untuk {$user->name} berhasil diperbarui."]);
+    }
+
+    private function formatUserRow(User $u): array
+    {
+        return [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'role' => $u->role,
+            'is_active' => $u->is_active,
+            'has_void_pin' => ! empty($u->void_pin_hash),
+            'can_authorize_void' => $u->hasPermission('special.authorize_void'),
+            'has_custom_permissions' => $u->hasCustomPermissions(),
+            'permissions' => $u->effectivePermissions(),
+        ];
     }
 
     public function activityLogs(): JsonResponse

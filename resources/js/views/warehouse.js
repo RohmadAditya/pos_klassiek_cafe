@@ -1,7 +1,7 @@
 import { apiFetch } from '../api.js';
 import { idbSet } from '../pwa/idb.js';
 import { enqueueOfflineAction } from '../pwa/sync.js';
-import { hasRole, refreshIcons, store } from '../state.js';
+import { can, canAny, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast, updateTopbarStatus } from '../ui/shell.js';
 import { escapeHtml, formatDateOnly, formatDateTime, formatRupiah, renderUnitOptions } from '../utils/format.js';
@@ -348,8 +348,8 @@ function openOpnameDetailModal(opname, onDone) {
       <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Tutup</button>
       ${
         isDraft
-          ? `<button id="saveOpnameModalDraftBtn" type="button" class="px-4 py-2 rounded-xl border border-[#3E2415] text-[#3E2415] hover:bg-[#F3ECE1] font-semibold">Simpan Hitungan</button>
-             <button id="approveOpnameModalBtn" type="button" class="px-4 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold">Sahkan Stok Opname</button>`
+          ? `${can('warehouse_opname.update') ? `<button id="saveOpnameModalDraftBtn" type="button" class="px-4 py-2 rounded-xl border border-[#3E2415] text-[#3E2415] hover:bg-[#F3ECE1] font-semibold">Simpan Hitungan</button>` : ''}
+             ${can('special.approve_opname') ? `<button id="approveOpnameModalBtn" type="button" class="px-4 py-2 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white font-semibold">Sahkan Stok Opname</button>` : ''}`
           : `<span class="px-3 py-2 rounded-xl bg-[#DCFCE7] text-[#15803D] font-bold">Telah Disahkan (${escapeHtml(opname.approved_by_user?.name || '-')})</span>`
       }
     </div>`,
@@ -409,8 +409,11 @@ function openOpnameDetailModal(opname, onDone) {
 
 // 1. STOK GUDANG SAAT INI
 export async function renderWarehouseStockView(container) {
-  const isKasir = hasRole('kasir');
-  const overview = await fetchOverview(isKasir);
+  const canSeeAsset = canAny('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
+  const canCreateStockOut = can('warehouse_stock_out.create');
+  const canUpdateMat = can('master_raw_materials.update');
+  const canDeleteMat = can('master_raw_materials.delete');
+  const overview = await fetchOverview(!canSeeAsset);
   const materials = overview.raw_materials || [];
   const reload = () => renderWarehouseStockView(container);
 
@@ -423,16 +426,20 @@ export async function renderWarehouseStockView(container) {
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
         ${
-          !isKasir
+          canSeeAsset
             ? `<div class="px-4 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card">
                  <span class="text-[10.5px] text-[#6E5849] block">Estimasi Nilai Aset Gudang</span>
                  <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(overview.total_asset_value || 0)}</span>
                </div>`
             : ''
         }
-        <button id="whQuickStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
-          <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
-        </button>
+        ${
+          canCreateStockOut
+            ? `<button id="whQuickStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
+                 <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
+               </button>`
+            : ''
+        }
       </div>
     </section>
 
@@ -446,7 +453,7 @@ export async function renderWarehouseStockView(container) {
               <th class="py-3 px-3">Satuan</th>
               <th class="py-3 px-3 text-right">Stok Saat Ini</th>
               <th class="py-3 px-3 text-right">Batas Min</th>
-              ${!isKasir ? '<th class="py-3 px-3 text-right">Harga Beli</th><th class="py-3 px-3 text-right">Nilai Aset</th>' : ''}
+              ${canSeeAsset ? '<th class="py-3 px-3 text-right">Harga Beli</th><th class="py-3 px-3 text-right">Nilai Aset</th>' : ''}
               <th class="py-3 px-3">Status</th>
               <th class="py-3 pl-3 pr-5 text-right">Action</th>
             </tr>
@@ -462,7 +469,7 @@ export async function renderWarehouseStockView(container) {
                   <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(m.current_stock) || 0}">${m.current_stock}</td>
                   <td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(m.min_stock) || 0}">${m.min_stock}</td>
                   ${
-                    !isKasir
+                    canSeeAsset
                       ? `<td class="py-3 px-3 text-right font-finance" data-order="${Number(m.last_buy_price) || 0}">${formatRupiah(m.last_buy_price)}</td>
                          <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(m.asset_value) || 0}">${formatRupiah(m.asset_value)}</td>`
                       : ''
@@ -477,19 +484,28 @@ export async function renderWarehouseStockView(container) {
                     }">${escapeHtml(m.status)}</span>
                   </td>
                   <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                    <button data-so-id="${m.id}" class="wh-row-so inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
-                      <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Stock Out
-                    </button>
                     ${
-                      !isKasir
+                      canCreateStockOut
+                        ? `<button data-so-id="${m.id}" class="wh-row-so inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] font-semibold">
+                             <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Stock Out
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      canUpdateMat
                         ? `<button data-edit-id="${m.id}" class="wh-row-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
                              <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                           </button>
-                           <button data-del-id="${m.id}" class="wh-row-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      canDeleteMat
+                        ? `<button data-del-id="${m.id}" class="wh-row-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`
                         : ''
                     }
+                    ${!canCreateStockOut && !canUpdateMat && !canDeleteMat ? '<span class="text-[#6E5849]">-</span>' : ''}
                   </td>
                 </tr>`
               )
@@ -534,8 +550,11 @@ export async function renderWarehouseStockView(container) {
 
 // 2. STOCK OUT BAHAN BAKU
 export async function renderWarehouseStockOutView(container) {
-  const isKasir = hasRole('kasir');
-  const overview = await fetchOverview(isKasir);
+  const canSeeAsset = canAny('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
+  const canCreateSo = can('warehouse_stock_out.create');
+  const canUpdateSo = can('warehouse_stock_out.update');
+  const canDeleteSo = can('warehouse_stock_out.delete');
+  const overview = await fetchOverview(!canSeeAsset);
   const materials = overview.raw_materials || [];
   const stockOutMoves = (overview.movements || []).filter((mv) => mv.type === 'stock_out' && mv.reference_type === 'stock_out_manual');
   const reload = () => renderWarehouseStockOutView(container);
@@ -547,9 +566,13 @@ export async function renderWarehouseStockOutView(container) {
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stock Out Bahan Baku</h1>
         <p class="text-xs text-[#6E5849]">Daftar catatan pengambilan bahan baku dari gudang ke area bar/dapur.</p>
       </div>
-      <button id="whAddStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
-      </button>
+      ${
+        canCreateSo
+          ? `<button id="whAddStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+               <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
+             </button>`
+          : ''
+      }
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
@@ -580,12 +603,21 @@ export async function renderWarehouseStockOutView(container) {
                   <td class="py-3 px-3">${escapeHtml(mv.user?.name || '-')}</td>
                   <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(mv.notes || '-')}</td>
                   <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
-                    <button data-edit="${mv.id}" class="so-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
-                    </button>
-                    <button data-del="${mv.id}" class="so-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
-                    </button>
+                    ${
+                      canUpdateSo
+                        ? `<button data-edit="${mv.id}" class="so-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
+                           </button>`
+                        : ''
+                    }
+                    ${
+                      canDeleteSo
+                        ? `<button data-del="${mv.id}" class="so-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
+                             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+                           </button>`
+                        : ''
+                    }
+                    ${!canUpdateSo && !canDeleteSo ? '<span class="text-[#6E5849]">-</span>' : ''}
                   </td>
                 </tr>`
               )
@@ -625,6 +657,9 @@ export async function renderWarehouseStockOutView(container) {
 
 // 3. STOK OPNAME
 export async function renderWarehouseOpnameView(container) {
+  const canCreateOp = can('warehouse_opname.create');
+  const canUpdateOp = can('warehouse_opname.update');
+  const canDeleteOp = can('warehouse_opname.delete');
   let opnames = [];
   try {
     const opResp = await apiFetch('/api/warehouse/opnames');
@@ -641,9 +676,13 @@ export async function renderWarehouseOpnameView(container) {
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stok Opname Gudang</h1>
         <p class="text-xs text-[#6E5849]">Audit stok fisik gudang berkala, hitung selisih nilai persediaan, dan sahkan penyesuaian ke buku besar.</p>
       </div>
-      <button id="whCreateOpnameBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
-        <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buat Sesi Opname
-      </button>
+      ${
+        canCreateOp
+          ? `<button id="whCreateOpnameBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs self-start">
+               <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buat Sesi Opname
+             </button>`
+          : ''
+      }
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
@@ -679,10 +718,10 @@ export async function renderWarehouseOpnameView(container) {
                   </td>
                   <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
                     <button data-edit="${op.id}" class="op-edit inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
-                      <i data-lucide="${op.status === 'draft' ? 'pencil' : 'eye'}" class="w-3.5 h-3.5"></i> ${op.status === 'draft' ? 'Edit / Hitung' : 'Detail'}
+                      <i data-lucide="${op.status === 'draft' && canUpdateOp ? 'pencil' : 'eye'}" class="w-3.5 h-3.5"></i> ${op.status === 'draft' && canUpdateOp ? 'Edit / Hitung' : 'Detail'}
                     </button>
                     ${
-                      op.status === 'draft'
+                      op.status === 'draft' && canDeleteOp
                         ? `<button data-del="${op.id}" class="op-del inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`

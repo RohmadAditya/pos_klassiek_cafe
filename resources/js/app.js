@@ -7,7 +7,7 @@ import {
   processOutboxSync,
   startSyncMonitor,
 } from './pwa/sync.js';
-import { clearPosDraft, destroyAllCharts, hasRole, refreshIcons, store } from './state.js';
+import { can, clearPosDraft, destroyAllCharts, refreshIcons, store } from './state.js';
 import { cleanupContainerUI } from './ui/plugins.js';
 import {
   closeAllDropdowns,
@@ -46,22 +46,52 @@ import {
   renderWarehouseStockView,
 } from './views/warehouse.js';
 
+const VIEW_PERMISSIONS = {
+  dashboard: 'dashboard.read',
+  pos: 'pos.read',
+  history: 'history.read',
+  shift: 'shift.read',
+  'purchases-stock-in': 'purchases_stock_in.read',
+  'purchases-non-stock': 'purchases_non_stock.read',
+  warehouse: 'warehouse.read',
+  'warehouse-stock-out': 'warehouse_stock_out.read',
+  'warehouse-opname': 'warehouse_opname.read',
+  'warehouse-movements': 'warehouse_movements.read',
+  'master-categories': 'master_categories.read',
+  'master-products': 'master_products.read',
+  'master-raw-materials': 'master_raw_materials.read',
+  'master-promos': 'master_promos.read',
+  'master-suppliers': 'master_suppliers.read',
+  'master-payment-methods': 'master_payment_methods.read',
+  'master-addons': 'master_addons.read',
+  reports: 'reports.read',
+  users: 'users.read',
+  settings: 'settings.read',
+  'activity-log': 'activity_log.read',
+};
+
 function defaultViewForUser(user) {
   if (!user) return 'login';
-  if (user.role === 'kasir') return 'pos';
-  return 'dashboard';
+  const preferred = user.role === 'kasir' ? ['pos', 'dashboard'] : ['dashboard', 'pos'];
+  for (const v of preferred) {
+    if (isViewAllowed(v)) return v;
+  }
+  const firstAllowed = Object.keys(VIEW_PERMISSIONS).find((v) => isViewAllowed(v));
+  return firstAllowed || 'pos';
 }
 
 function isViewAllowed(view) {
   if (!store.user) return false;
-  const role = store.user.role;
-  if (role === 'kasir') {
-    return ['pos', 'history', 'shift', 'purchases-non-stock', 'warehouse', 'warehouse-stock-out'].includes(view);
+  if (VIEW_PERMISSIONS[view]) {
+    return can(VIEW_PERMISSIONS[view]);
   }
-  if (role === 'spv') {
-    return !['settings', 'users', 'activity-log', 'cashbank-non-cashier'].includes(view);
+  if (['cashbank', 'cashbank-transfers'].includes(view)) {
+    return ['superadmin', 'owner', 'spv'].includes(store.user.role);
   }
-  return true;
+  if (view === 'cashbank-non-cashier') {
+    return ['superadmin', 'owner'].includes(store.user.role);
+  }
+  return false;
 }
 
 function normalizeTargetView(target) {

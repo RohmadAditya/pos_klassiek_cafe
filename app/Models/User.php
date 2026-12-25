@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PermissionRegistry;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -23,6 +24,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'permissions',
         'void_pin_hash',
         'is_active',
     ];
@@ -38,6 +40,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'permissions' => 'array',
             'is_active' => 'boolean',
         ];
     }
@@ -47,15 +50,69 @@ class User extends Authenticatable
         return in_array($this->role, $roles, true);
     }
 
+    public function hasCustomPermissions(): bool
+    {
+        return $this->role !== self::ROLE_SUPERADMIN && is_array($this->permissions);
+    }
+
+    /**
+     * Effective normalized permissions for this user.
+     * - Superadmin always has full access (locked).
+     * - When `permissions` is null, fall back to the default preset for `role`.
+     * - Otherwise use the customized list stored on the user.
+     *
+     * @return string[]
+     */
+    public function effectivePermissions(): array
+    {
+        if ($this->role === self::ROLE_SUPERADMIN) {
+            return PermissionRegistry::allKeys();
+        }
+
+        if (is_array($this->permissions)) {
+            return PermissionRegistry::normalize($this->permissions);
+        }
+
+        return PermissionRegistry::defaultPermissionsForRole($this->role);
+    }
+
+    /**
+     * Check if the user has at least one of the given permissions (OR logic).
+     */
+    public function hasPermission(string ...$permissions): bool
+    {
+        if ($this->role === self::ROLE_SUPERADMIN) {
+            return true;
+        }
+
+        if (empty($permissions)) {
+            return true;
+        }
+
+        $effective = $this->effectivePermissions();
+        foreach ($permissions as $permission) {
+            if (in_array($permission, $effective, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function canAccessModule(string $module, string $action = 'read'): bool
+    {
+        return $this->hasPermission("{$module}.{$action}");
+    }
+
     public function canSeeHpp(): bool
     {
-        return $this->hasRole(self::ROLE_SUPERADMIN, self::ROLE_OWNER);
+        return $this->hasPermission('special.see_hpp');
     }
 
     public function canAuthorizeVoid(): bool
     {
         return $this->is_active
-            && $this->hasRole(self::ROLE_SUPERADMIN, self::ROLE_OWNER, self::ROLE_SPV)
+            && $this->hasPermission('special.authorize_void')
             && ! empty($this->void_pin_hash);
     }
 }
