@@ -116,7 +116,13 @@ export function buildCustomerReceiptLines(sale, settings = {}, isReprint = false
 
   push(padPair('No', sale.invoice_no || '-'));
   push(padPair('Tipe', orderTag), true);
+  if (sale.order_type === 'dine_in') {
+    if (sale.pax_count) push(padPair('Jumlah', `${sale.pax_count} orang`));
+  } else if (sale.takeaway_channel) {
+    push(padPair('Channel', sale.takeaway_channel));
+  }
   if (sale.customer_name) push(padPair('Pelanggan', sale.customer_name));
+  if (sale.customer_whatsapp) push(padPair('WhatsApp', sale.customer_whatsapp));
   push(padPair('Waktu', formatDateTime(sale.created_at)));
   push(padPair('Kasir', `${sale.cashier_name || '-'} (${sale.shift_code || 'S01'})`));
   push(SEP);

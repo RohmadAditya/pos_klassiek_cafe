@@ -166,8 +166,11 @@ export const store = {
     categoryId: 'all',
     search: '',
     orderType: 'dine_in',
+    takeawayChannel: '',
     tableNo: '',
+    paxCount: '1',
     customerName: '',
+    customerWhatsapp: '',
     promoCode: '',
     appliedPromo: null,
     paymentMethodId: null,
@@ -213,6 +216,9 @@ export function savePosDraft() {
       (p.cart && p.cart.length > 0) ||
       Boolean(p.tableNo) ||
       Boolean(p.customerName) ||
+      Boolean(p.customerWhatsapp) ||
+      Boolean(p.takeawayChannel) ||
+      (p.paxCount && String(p.paxCount) !== '1') ||
       Boolean(p.promoCode) ||
       p.paidAmount !== '';
 
@@ -225,8 +231,11 @@ export function savePosDraft() {
       POS_DRAFT_KEY,
       JSON.stringify({
         orderType: p.orderType,
+        takeawayChannel: p.takeawayChannel,
         tableNo: p.tableNo,
+        paxCount: p.paxCount,
         customerName: p.customerName,
+        customerWhatsapp: p.customerWhatsapp,
         promoCode: p.promoCode,
         paymentMethodId: p.paymentMethodId,
         paidAmount: p.paidAmount,
@@ -247,8 +256,13 @@ export function loadPosDraft() {
     if (parsed.orderType === 'dine_in' || parsed.orderType === 'takeaway') {
       store.pos.orderType = parsed.orderType;
     }
+    if (typeof parsed.takeawayChannel === 'string') store.pos.takeawayChannel = parsed.takeawayChannel;
     if (typeof parsed.tableNo === 'string') store.pos.tableNo = parsed.tableNo;
+    if (typeof parsed.paxCount === 'string' || typeof parsed.paxCount === 'number') {
+      store.pos.paxCount = String(parsed.paxCount || '1');
+    }
     if (typeof parsed.customerName === 'string') store.pos.customerName = parsed.customerName;
+    if (typeof parsed.customerWhatsapp === 'string') store.pos.customerWhatsapp = parsed.customerWhatsapp;
     if (typeof parsed.promoCode === 'string') store.pos.promoCode = parsed.promoCode;
     if (parsed.paymentMethodId !== undefined && parsed.paymentMethodId !== null) {
       store.pos.paymentMethodId = parsed.paymentMethodId;
@@ -266,8 +280,11 @@ export function loadPosDraft() {
 
 export function clearPosDraft() {
   store.pos.orderType = 'dine_in';
+  store.pos.takeawayChannel = '';
   store.pos.tableNo = '';
+  store.pos.paxCount = '1';
   store.pos.customerName = '';
+  store.pos.customerWhatsapp = '';
   store.pos.promoCode = '';
   store.pos.appliedPromo = null;
   store.pos.paidAmount = '';

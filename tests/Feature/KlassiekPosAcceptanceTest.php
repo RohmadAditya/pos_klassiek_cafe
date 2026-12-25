@@ -926,4 +926,37 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals(60000, $breakdown['Transfer BCA']['total']);
         $this->assertEquals(1, $breakdown['Transfer BCA']['trx_count']);
     }
+
+    public function test_sale_whatsapp_pax_and_takeaway_channel(): void
+    {
+        Sanctum::actingAs($this->kasir);
+        $this->postJson('/api/shifts/open', ['opening_cash' => 300000])->assertCreated();
+
+        $dineIn = $this->postJson('/api/sales', [
+            'order_type' => 'dine_in',
+            'table_no' => '05',
+            'pax_count' => 4,
+            'customer_name' => 'Budi',
+            'customer_whatsapp' => '081234567890',
+            'payment_method_id' => $this->pmQris->id,
+            'items' => [['product_id' => $this->kopiSusu->id, 'qty' => 2]],
+        ])->assertCreated()->json('sale');
+
+        $this->assertEquals(4, $dineIn['pax_count']);
+        $this->assertEquals('081234567890', $dineIn['customer_whatsapp']);
+        $this->assertNull($dineIn['takeaway_channel']);
+
+        $takeaway = $this->postJson('/api/sales', [
+            'order_type' => 'takeaway',
+            'takeaway_channel' => 'ShopeeFood',
+            'customer_name' => 'Rina',
+            'customer_whatsapp' => '089876543210',
+            'payment_method_id' => $this->pmQris->id,
+            'items' => [['product_id' => $this->kopiSusu->id, 'qty' => 1]],
+        ])->assertCreated()->json('sale');
+
+        $this->assertEquals('ShopeeFood', $takeaway['takeaway_channel']);
+        $this->assertNull($takeaway['pax_count']);
+        $this->assertEquals('089876543210', $takeaway['customer_whatsapp']);
+    }
 }

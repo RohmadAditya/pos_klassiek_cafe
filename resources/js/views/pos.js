@@ -181,10 +181,21 @@ export function renderPosView(container) {
             <div class="grid grid-cols-2 gap-2">
               ${
                 pos.orderType === 'dine_in'
-                  ? `<input id="posTableNoInput" type="text" value="${escapeHtml(pos.tableNo)}" placeholder="No. Meja (cth: 04)" class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />`
-                  : `<div class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#6E5849] flex items-center">Bawa Pulang</div>`
+                  ? `<input id="posTableNoInput" type="text" value="${escapeHtml(pos.tableNo)}" placeholder="No. Meja (cth: 04)" class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+                     <input id="posPaxCountInput" type="number" min="1" max="200" inputmode="numeric" value="${escapeHtml(pos.paxCount || '1')}" placeholder="Jumlah Orang" class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />`
+                  : `<div class="col-span-2">
+                       <input id="posTakeawayChannelInput" list="posTakeawayChannelList" type="text" value="${escapeHtml(pos.takeawayChannel || '')}" placeholder="Channel (cth: Walk-In, ShopeeFood, GoFood, GrabFood)" class="w-full px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+                       <datalist id="posTakeawayChannelList">
+                         <option value="Walk-In / Langsung"></option>
+                         <option value="ShopeeFood"></option>
+                         <option value="GoFood"></option>
+                         <option value="GrabFood"></option>
+                         <option value="Maxim Food"></option>
+                       </datalist>
+                     </div>`
               }
               <input id="posCustomerNameInput" type="text" value="${escapeHtml(pos.customerName)}" placeholder="Nama Pelanggan" class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+              <input id="posCustomerWhatsappInput" type="tel" inputmode="tel" value="${escapeHtml(pos.customerWhatsapp || '')}" placeholder="No. WhatsApp (cth: 0812...)" class="px-3 py-1.5 rounded-lg bg-[#FAF6F0] border border-[#E5DACB] text-xs text-[#3E2415] font-finance outline-none focus:border-[#B87A3D]" />
             </div>
           </div>
 
@@ -370,8 +381,20 @@ export function renderPosView(container) {
     pos.tableNo = e.target.value;
     savePosDraft();
   });
+  document.getElementById('posPaxCountInput')?.addEventListener('input', (e) => {
+    pos.paxCount = e.target.value;
+    savePosDraft();
+  });
+  document.getElementById('posTakeawayChannelInput')?.addEventListener('input', (e) => {
+    pos.takeawayChannel = e.target.value;
+    savePosDraft();
+  });
   document.getElementById('posCustomerNameInput')?.addEventListener('input', (e) => {
     pos.customerName = e.target.value;
+    savePosDraft();
+  });
+  document.getElementById('posCustomerWhatsappInput')?.addEventListener('input', (e) => {
+    pos.customerWhatsapp = e.target.value;
     savePosDraft();
   });
 
@@ -609,8 +632,11 @@ async function submitCheckout(container, includeKitchen) {
         client_uuid: clientUuid,
         invoice_no: invoiceNo,
         order_type: pos.orderType,
+        takeaway_channel: pos.orderType === 'takeaway' ? (pos.takeawayChannel || '').trim() || null : null,
         table_no: pos.orderType === 'dine_in' ? pos.tableNo.trim() || null : null,
+        pax_count: pos.orderType === 'dine_in' && pos.paxCount ? Math.max(1, parseInt(pos.paxCount, 10) || 1) : null,
         customer_name: pos.customerName.trim() || null,
+        customer_whatsapp: (pos.customerWhatsapp || '').trim() || null,
         shift_id: store.activeShift.id || null,
         shift_client_uuid: store.activeShift.client_uuid,
         payment_method_id: pm.id,
@@ -669,8 +695,11 @@ async function submitCheckout(container, includeKitchen) {
           client_uuid: clientUuid,
           invoice_no: invoiceNo,
           order_type: payload.order_type,
+          takeaway_channel: payload.takeaway_channel,
           table_no: payload.table_no,
+          pax_count: payload.pax_count,
           customer_name: payload.customer_name,
+          customer_whatsapp: payload.customer_whatsapp,
           shift_id: store.activeShift.id || null,
           shift_code: store.activeShift.shift_code,
           cashier_name: store.user?.name,

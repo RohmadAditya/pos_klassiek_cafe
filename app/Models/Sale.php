@@ -12,8 +12,11 @@ class Sale extends Model
         'client_uuid',
         'invoice_no',
         'order_type',
+        'takeaway_channel',
         'table_no',
+        'pax_count',
         'customer_name',
+        'customer_whatsapp',
         'shift_id',
         'user_id',
         'payment_method_id',
@@ -34,6 +37,7 @@ class Sale extends Model
     ];
 
     protected $casts = [
+        'pax_count' => 'integer',
         'subtotal' => 'float',
         'discount_amount' => 'float',
         'tax_amount' => 'float',

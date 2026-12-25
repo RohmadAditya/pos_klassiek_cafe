@@ -22,6 +22,8 @@ class SaleController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('invoice_no', 'like', "%{$search}%")
                     ->orWhere('customer_name', 'like', "%{$search}%")
+                    ->orWhere('customer_whatsapp', 'like', "%{$search}%")
+                    ->orWhere('takeaway_channel', 'like', "%{$search}%")
                     ->orWhere('table_no', 'like', "%{$search}%");
             });
         }
@@ -69,8 +71,11 @@ class SaleController extends Controller
             'client_uuid' => ['nullable', 'string', 'max:64'],
             'invoice_no' => ['nullable', 'string', 'max:64'],
             'order_type' => ['required', 'in:dine_in,takeaway'],
+            'takeaway_channel' => ['nullable', 'string', 'max:50'],
             'table_no' => ['nullable', 'string', 'max:30'],
+            'pax_count' => ['nullable', 'integer', 'min:1', 'max:200'],
             'customer_name' => ['nullable', 'string', 'max:120'],
+            'customer_whatsapp' => ['nullable', 'string', 'max:30'],
             'shift_id' => ['nullable', 'integer'],
             'shift_client_uuid' => ['nullable', 'string', 'max:64'],
             'payment_method_id' => ['required', 'integer', 'exists:payment_methods,id'],
@@ -222,8 +227,11 @@ class SaleController extends Controller
             'client_uuid' => $sale->client_uuid,
             'invoice_no' => $sale->invoice_no,
             'order_type' => $sale->order_type,
+            'takeaway_channel' => $sale->takeaway_channel,
             'table_no' => $sale->table_no,
+            'pax_count' => $sale->pax_count !== null ? (int) $sale->pax_count : null,
             'customer_name' => $sale->customer_name,
+            'customer_whatsapp' => $sale->customer_whatsapp,
             'shift_id' => $sale->shift_id,
             'shift_code' => $sale->shift?->shift_code,
             'user_id' => $sale->user_id,

@@ -176,8 +176,13 @@ export async function renderHistoryView(container) {
                 <td class="py-3.5 pl-5 pr-3 font-finance font-bold text-[#3E2415]">${escapeHtml(s.invoice_no)}</td>
                 <td class="py-3.5 px-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(s.created_at) || 0}">${escapeHtml(formatDateTime(s.created_at))}</td>
                 <td class="py-3.5 px-3">
-                  <p class="font-semibold text-[#3E2415]">${s.order_type === 'dine_in' ? `Dine-In${s.table_no ? ' · Meja ' + escapeHtml(s.table_no) : ''}` : 'Takeaway'}</p>
+                  <p class="font-semibold text-[#3E2415]">${
+                    s.order_type === 'dine_in'
+                      ? `Dine-In${s.table_no ? ' · Meja ' + escapeHtml(s.table_no) : ''}${s.pax_count ? ' · ' + s.pax_count + ' org' : ''}`
+                      : `Takeaway${s.takeaway_channel ? ' · ' + escapeHtml(s.takeaway_channel) : ''}`
+                  }</p>
                   ${s.customer_name ? `<p class="text-[11px] text-[#6E5849]">${escapeHtml(s.customer_name)}</p>` : ''}
+                  ${s.customer_whatsapp ? `<p class="text-[10.5px] text-[#6E5849]/80 font-finance">WA: ${escapeHtml(s.customer_whatsapp)}</p>` : ''}
                 </td>
                 <td class="py-3.5 px-3 text-[#6E5849]">${escapeHtml(s.payment_method_name || '-')}</td>
                 <td class="py-3.5 px-3">
