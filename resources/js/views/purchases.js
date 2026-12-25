@@ -104,12 +104,19 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                    <label class="font-bold text-[#3E2415]">Rincian Bahan Baku</label>
                    <button type="button" id="purModalAddItemBtn" class="text-[11px] font-bold text-[#B87A3D] hover:underline">+ Tambah Baris</button>
                  </div>
+                 <div class="hidden sm:grid grid-cols-12 gap-2 px-2.5 text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wide">
+                   <span class="col-span-5">Bahan Baku</span>
+                   <span class="col-span-3">Qty</span>
+                   <span class="col-span-3">Harga / Satuan</span>
+                   <span class="col-span-1 text-center">Aksi</span>
+                 </div>
                  <div class="space-y-2">
                    ${state.items
                      .map(
                        (row, idx) => `
                        <div class="p-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] grid grid-cols-12 gap-2 items-center">
-                         <div class="col-span-5 min-w-0">
+                         <div class="col-span-12 sm:col-span-5 min-w-0">
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Bahan Baku</label>
                            <select data-pur-mat="${idx}" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] text-[11px]">
                              <option value="">Pilih Bahan...</option>
                              ${rawMaterials
@@ -120,9 +127,15 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                                .join('')}
                            </select>
                          </div>
-                         <input data-pur-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${row.qty}" placeholder="Qty" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
-                         <input data-pur-cost="${idx}" type="text" inputmode="decimal" data-an="currency" value="${row.unit_cost}" placeholder="Harga/satuan" class="col-span-3 px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
-                         <button type="button" data-pur-rm="${idx}" class="col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                         <div class="col-span-5 sm:col-span-3">
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Qty</label>
+                           <input data-pur-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${row.qty}" placeholder="Qty" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
+                         </div>
+                         <div class="col-span-5 sm:col-span-3">
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Harga / Satuan</label>
+                           <input data-pur-cost="${idx}" type="text" inputmode="decimal" data-an="currency" value="${row.unit_cost}" placeholder="Harga/satuan" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
+                         </div>
+                         <button type="button" data-pur-rm="${idx}" title="Hapus Baris" class="col-span-2 sm:col-span-1 text-[#B91C1C] flex justify-center pt-4 sm:pt-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                        </div>`
                      )
                      .join('')}
@@ -185,11 +198,9 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         const matId = e.target.value;
         state.items[idx].raw_material_id = matId;
         const mat = rawMaterials.find((m) => String(m.id) === String(matId));
-        if (mat && !state.items[idx].unit_cost) {
-          state.items[idx].unit_cost = Number(mat.last_buy_price || 0);
-          syncStateFromDom();
-          renderFormModal();
-        }
+        state.items[idx].unit_cost = mat ? Number(mat.last_buy_price || 0) : 0;
+        syncStateFromDom();
+        renderFormModal();
       });
     });
 
