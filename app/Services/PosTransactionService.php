@@ -52,7 +52,7 @@ class PosTransactionService
                 ]);
             }
 
-            $openedAt = isset($data['opened_at']) ? Carbon::parse($data['opened_at']) : now();
+            $openedAt = isset($data['opened_at']) ? Carbon::parse($data['opened_at'])->setTimezone(config('app.timezone')) : now();
             $todayCount = Shift::whereDate('opened_at', $openedAt->toDateString())->count();
             $shiftCode = $data['shift_code'] ?? ('S' . str_pad((string) ($todayCount + 1), 2, '0', STR_PAD_LEFT));
             $openingCash = round((float) ($data['opening_cash'] ?? $this->getDrawerAccount()->current_balance), 2);
@@ -86,7 +86,7 @@ class PosTransactionService
             $expectedCash = $this->computeExpectedCash($lockedShift);
             $actualCash = round((float) $data['actual_cash'], 2);
             $discrepancy = round($actualCash - $expectedCash, 2);
-            $closedAt = isset($data['closed_at']) ? Carbon::parse($data['closed_at']) : now();
+            $closedAt = isset($data['closed_at']) ? Carbon::parse($data['closed_at'])->setTimezone(config('app.timezone')) : now();
 
             $lockedShift->update([
                 'closed_at' => $closedAt,
@@ -357,7 +357,7 @@ class PosTransactionService
             }
             $changeAmount = max(0.0, round($paidAmount - $grandTotal, 2));
 
-            $createdAt = isset($data['created_at']) ? Carbon::parse($data['created_at']) : now();
+            $createdAt = isset($data['created_at']) ? Carbon::parse($data['created_at'])->setTimezone(config('app.timezone')) : now();
             $invoiceNo = $this->resolveUniqueInvoiceNo($data['invoice_no'] ?? null, $shift, $clientUuid, $createdAt);
 
             $sale = Sale::create([

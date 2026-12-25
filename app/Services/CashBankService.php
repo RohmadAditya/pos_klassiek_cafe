@@ -32,7 +32,7 @@ class CashBankService
                 throw ValidationException::withMessages(['amount' => ['Nominal mutasi kas harus lebih dari 0.']]);
             }
 
-            $trxDate = isset($data['trx_date']) ? Carbon::parse($data['trx_date']) : now();
+            $trxDate = isset($data['trx_date']) ? Carbon::parse($data['trx_date'])->setTimezone(config('app.timezone')) : now();
             $trxNo = 'TRF-' . $trxDate->format('ymd') . '-' . strtoupper(Str::random(4));
 
             $from->current_balance = round((float) $from->current_balance - $amount, 2);
@@ -76,7 +76,7 @@ class CashBankService
                 throw ValidationException::withMessages(['amount' => ['Nominal transaksi harus lebih dari 0.']]);
             }
 
-            $trxDate = isset($data['trx_date']) ? Carbon::parse($data['trx_date']) : now();
+            $trxDate = isset($data['trx_date']) ? Carbon::parse($data['trx_date'])->setTimezone(config('app.timezone')) : now();
             $prefix = $type === 'cash_in' ? 'CIN' : 'COUT';
             $trxNo = $prefix . '-' . $trxDate->format('ymd') . '-' . strtoupper(Str::random(4));
 
@@ -141,7 +141,7 @@ class CashBankService
                     'to_account_id' => $to->id,
                     'coa_id' => $to->coa_id,
                     'amount' => $amount,
-                    'trx_date' => isset($data['trx_date']) ? Carbon::parse($data['trx_date']) : $trx->trx_date,
+                    'trx_date' => isset($data['trx_date']) ? Carbon::parse($data['trx_date'])->setTimezone(config('app.timezone')) : $trx->trx_date,
                     'description' => $data['description'] ?? "Mutasi / Setor Kas {$from->name} -> {$to->name}",
                 ]);
 
@@ -180,7 +180,7 @@ class CashBankService
                     'to_account_id' => $type === 'cash_in' ? $account->id : null,
                     'coa_id' => $contraCoa->id,
                     'amount' => $amount,
-                    'trx_date' => isset($data['trx_date']) ? Carbon::parse($data['trx_date']) : $trx->trx_date,
+                    'trx_date' => isset($data['trx_date']) ? Carbon::parse($data['trx_date'])->setTimezone(config('app.timezone')) : $trx->trx_date,
                     'description' => $data['description'] ?? $contraCoa->name,
                 ]);
 

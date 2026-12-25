@@ -35,7 +35,7 @@ class InventoryService
 
             $expenseType = $data['expense_type'] ?? 'raw_material_stock';
             $fundingSource = $data['funding_source'] ?? 'cash_drawer';
-            $purchaseDate = isset($data['purchase_date']) ? Carbon::parse($data['purchase_date']) : now();
+            $purchaseDate = isset($data['purchase_date']) ? Carbon::parse($data['purchase_date'])->setTimezone(config('app.timezone')) : now();
 
             $activeShift = null;
             if ($fundingSource === 'cash_drawer') {
@@ -444,7 +444,7 @@ class InventoryService
 
             $expenseType = $data['expense_type'] ?? $locked->expense_type;
             $fundingSource = $data['funding_source'] ?? $locked->funding_source;
-            $purchaseDate = isset($data['purchase_date']) ? Carbon::parse($data['purchase_date']) : $locked->purchase_date;
+            $purchaseDate = isset($data['purchase_date']) ? Carbon::parse($data['purchase_date'])->setTimezone(config('app.timezone')) : $locked->purchase_date;
 
             $activeShift = null;
             if ($fundingSource === 'cash_drawer') {

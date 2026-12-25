@@ -37,7 +37,7 @@ class AccountingLedgerService
         array $lines,
         ?string $defaultDescription = null
     ): void {
-        $entryDate = $date instanceof Carbon ? $date : Carbon::parse($date);
+        $entryDate = ($date instanceof Carbon ? $date->copy() : Carbon::parse($date))->setTimezone(config('app.timezone'));
         $totalDebit = 0.0;
         $totalCredit = 0.0;
 
