@@ -55,9 +55,14 @@ class PosTransactionService
             $openedAt = isset($data['opened_at']) ? Carbon::parse($data['opened_at'])->setTimezone(config('app.timezone')) : now();
             $todayCount = Shift::whereDate('opened_at', $openedAt->toDateString())->count();
             $shiftCode = $data['shift_code'] ?? ('S' . str_pad((string) ($todayCount + 1), 2, '0', STR_PAD_LEFT));
-            $openingCash = round((float) ($data['opening_cash'] ?? $this->getDrawerAccount()->current_balance), 2);
+            $drawerAccount = CashBankAccount::lockForUpdate()
+                ->where('account_type', 'cash_drawer')
+                ->where('is_active', true)
+                ->first();
+            $currentDrawerBalance = $drawerAccount ? (float) $drawerAccount->current_balance : 0.0;
+            $openingCash = round((float) ($data['opening_cash'] ?? $currentDrawerBalance), 2);
 
-            return Shift::create([
+            $shift = Shift::create([
                 'client_uuid' => $clientUuid,
                 'shift_code' => $shiftCode,
                 'user_id' => $user->id,
@@ -67,6 +72,32 @@ class PosTransactionService
                 'notes' => $data['notes'] ?? null,
                 'status' => 'open',
             ])->load('user');
+
+            // Sinkronkan saldo Kas Laci jika Modal Awal berbeda dari saldo sistem saat buka shift
+            if ($drawerAccount) {
+                $openingDiff = round($openingCash - $currentDrawerBalance, 2);
+                if (abs($openingDiff) >= 0.01) {
+                    $coaCode = $openingDiff > 0 ? '3101' : '3102';
+                    $contraCoa = \App\Models\ChartOfAccount::where('code', $coaCode)->first();
+                    if ($contraCoa) {
+                        $this->cashBank->recordNonCashierTransaction($user, [
+                            'type' => $openingDiff > 0 ? 'cash_in' : 'cash_out',
+                            'account_id' => $drawerAccount->id,
+                            'coa_id' => $contraCoa->id,
+                            'amount' => abs($openingDiff),
+                            'trx_date' => $openedAt->toIso8601String(),
+                            'description' => $openingDiff > 0
+                                ? "Tambah modal laci buka Shift {$shiftCode} dari Owner"
+                                : "Tarik / setor modal laci buka Shift {$shiftCode} ke Owner",
+                        ]);
+                    } else {
+                        $drawerAccount->current_balance = $openingCash;
+                        $drawerAccount->save();
+                    }
+                }
+            }
+
+            return $shift;
         });
     }
 
@@ -109,27 +140,23 @@ class PosTransactionService
                 $this->ledger->recordShiftDiscrepancy($lockedShift, $drawerAccount);
             }
 
-            // Otomatis setor kelebihan kas di atas Modal Tetap Laci ke akun Owner
+            // Catat kelebihan kas di atas Modal Tetap Laci sebagai Kas Keluar (Setor ke Owner)
             $defaultFloat = (float) Setting::getValue('default_drawer_float', '300000');
             $excessCash = max(0.0, round($actualCash - $defaultFloat, 2));
             if ($excessCash >= 0.01 && $drawerAccount) {
-                $ownerAccount = CashBankAccount::where('account_type', 'central_cash')
-                    ->where('is_active', true)
-                    ->orderBy('id')
-                    ->first()
-                    ?? CashBankAccount::where('account_type', 'bank_account')
-                        ->where('is_active', true)
-                        ->orderBy('id')
-                        ->first();
-
-                if ($ownerAccount && $ownerAccount->id !== $drawerAccount->id) {
-                    $this->cashBank->transfer($actor, [
-                        'from_account_id' => $drawerAccount->id,
-                        'to_account_id' => $ownerAccount->id,
+                $priveCoa = \App\Models\ChartOfAccount::where('code', '3102')->first();
+                if ($priveCoa) {
+                    $this->cashBank->recordNonCashierTransaction($actor, [
+                        'type' => 'cash_out',
+                        'account_id' => $drawerAccount->id,
+                        'coa_id' => $priveCoa->id,
                         'amount' => $excessCash,
                         'trx_date' => $closedAt->toIso8601String(),
-                        'description' => "Setor otomatis hasil penjualan Shift {$lockedShift->shift_code} ke Owner",
+                        'description' => "Setor tunai hasil penjualan Shift {$lockedShift->shift_code} ke Owner",
                     ]);
+                } else {
+                    $drawerAccount->current_balance = round((float) $drawerAccount->current_balance - $excessCash, 2);
+                    $drawerAccount->save();
                 }
             }
 

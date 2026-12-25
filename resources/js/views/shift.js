@@ -31,6 +31,7 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Modal Awal Laci (Rp) *</label>
         <input id="openCashInput" name="opening_cash" type="text" inputmode="decimal" data-an="currency" required value="${defaultFloat}" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+        <p id="openCashDiffHint" class="mt-1.5 text-[11px] font-medium text-[#6E5849] hidden"></p>
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Catatan Buka Shift (Opsional)</label>
@@ -43,10 +44,29 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
     </form>
   `);
 
+  const openCashInput = document.getElementById('openCashInput');
+  const diffHint = document.getElementById('openCashDiffHint');
+  const updateOpenDiffHint = () => {
+    if (!openCashInput || !diffHint) return;
+    const diff = getNumericValue(openCashInput, 0) - Number(drawerBalance || 0);
+    if (Math.abs(diff) < 0.01) {
+      diffHint.className = 'mt-1.5 text-[11px] font-medium text-[#15803D]';
+      diffHint.textContent = 'Sesuai dengan saldo laci sistem.';
+    } else if (diff > 0) {
+      diffHint.className = 'mt-1.5 text-[11px] font-semibold text-[#B45309]';
+      diffHint.textContent = `Selisih +${formatRupiah(diff)} akan otomatis dicatat sebagai Tambah Modal Laci dari Owner.`;
+    } else {
+      diffHint.className = 'mt-1.5 text-[11px] font-semibold text-[#B91C1C]';
+      diffHint.textContent = `Selisih ${formatRupiah(diff)} akan otomatis dicatat sebagai Tarik / Setor Modal ke Owner.`;
+    }
+  };
+  openCashInput?.addEventListener('input', updateOpenDiffHint);
+  updateOpenDiffHint();
+
   document.getElementById('useSystemDrawerBtn')?.addEventListener('click', () => {
-    const inp = document.getElementById('openCashInput');
-    if (inp) {
-      setNumericValue(inp, drawerBalance);
+    if (openCashInput) {
+      setNumericValue(openCashInput, drawerBalance);
+      updateOpenDiffHint();
       showToast(`Modal awal diisi sesuai Saldo Laci Sistem (${formatRupiah(drawerBalance)}).`, 'info');
     }
   });
@@ -70,6 +90,10 @@ function openShiftModal(drawerBalance, defaultFloat, onDone) {
             body: JSON.stringify(payload),
           });
           store.activeShift = resp.shift;
+          if (typeof resp.drawer_balance === 'number') {
+            store.drawerBalance = resp.drawer_balance;
+            await idbSet('drawer_balance', resp.drawer_balance);
+          }
           await idbSet('active_shift', store.activeShift);
           lastClosedSummary = null;
           updateTopbarStatus();
@@ -138,7 +162,7 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
           <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
         </div>
         <div class="flex justify-between text-sm font-bold text-[#3E2415] pt-2 border-t border-[#E5DACB]">
-          <span>Target Uang Fisik Sistem</span>
+          <span>Kas Laci Sistem</span>
           <span class="font-finance">${formatRupiah(active.expected_cash)}</span>
         </div>
       </div>
@@ -265,7 +289,7 @@ function openEditShiftNotesModal(sh, onDone) {
     <form id="editShiftNotesForm" class="p-6 space-y-3.5 text-xs">
       <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] space-y-1">
         <p><span class="text-[#6E5849]">Petugas:</span> <strong>${escapeHtml(sh.user_name || '-')}</strong></p>
-        <p><span class="text-[#6E5849]">Modal Awal:</span> <strong class="font-finance">${formatRupiah(sh.opening_cash)}</strong> · <span class="text-[#6E5849]">Target:</span> <strong class="font-finance">${formatRupiah(sh.expected_cash)}</strong></p>
+        <p><span class="text-[#6E5849]">Modal Awal:</span> <strong class="font-finance">${formatRupiah(sh.opening_cash)}</strong> · <span class="text-[#6E5849]">Kas Sistem:</span> <strong class="font-finance">${formatRupiah(sh.expected_cash)}</strong></p>
       </div>
       <div>
         <label class="block font-bold text-[#3E2415] mb-1">Catatan Shift</label>
@@ -360,7 +384,7 @@ export async function renderShiftView(container) {
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Modal Awal</span><span class="font-finance font-bold text-sm">${formatRupiah(active.opening_cash)}</span></div>
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Penjualan Tunai</span><span class="font-finance font-bold text-sm text-[#DCFCE7]">+${formatRupiah(active.cash_sales_total || 0)}</span></div>
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Non-Tunai</span><span class="font-finance font-bold text-sm">${formatRupiah(active.non_cash_sales_total || 0)}</span></div>
-               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Target Laci</span><span class="font-finance font-bold text-base text-[#B87A3D]">${formatRupiah(active.expected_cash)}</span></div>
+               <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Kas Laci Sistem</span><span class="font-finance font-bold text-base text-[#B87A3D]">${formatRupiah(active.expected_cash)}</span></div>
              </div>
            </section>`
         : ''
@@ -404,7 +428,7 @@ export async function renderShiftView(container) {
               <th class="py-3 pl-5 pr-3">Shift</th>
               <th class="py-3 px-3">Kasir</th>
               <th class="py-3 px-3 text-right">Modal Awal</th>
-              <th class="py-3 px-3 text-right">Target</th>
+              <th class="py-3 px-3 text-right">Kas Sistem</th>
               <th class="py-3 px-3 text-right">Fisik Aktual</th>
               <th class="py-3 px-3 text-right">Selisih</th>
               <th class="py-3 px-3">Catatan</th>

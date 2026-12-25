@@ -215,7 +215,7 @@ export function buildShiftZReportLines(shift, settings = {}) {
   push(padPair('Jual Non-Tunai', formatRupiah(shift.non_cash_sales_total || 0)));
   push(padPair('Keluar Laci', '-' + formatRupiah(shift.cash_drawer_purchases_total || 0)));
   push(SEP);
-  push(padPair('Target Fisik', formatRupiah(shift.expected_cash)), true);
+  push(padPair('Kas Sistem', formatRupiah(shift.expected_cash)), true);
   push(padPair('Fisik Aktual', formatRupiah(shift.actual_cash || 0)), true);
   push(padPair('Selisih Kas', formatRupiah(shift.discrepancy || 0)), true);
   if (shift.status === 'closed' && shift.actual_cash !== null && shift.actual_cash !== undefined) {

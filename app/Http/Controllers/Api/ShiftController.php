@@ -60,10 +60,12 @@ class ShiftController extends Controller
         ]);
 
         $shift = $pos->openShift($request->user(), $validated);
+        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->where('is_active', true)->first();
 
         return response()->json([
             'message' => "Shift {$shift->shift_code} berhasil dibuka.",
             'shift' => $this->formatShift($shift, $pos),
+            'drawer_balance' => $drawerAccount ? (float) $drawerAccount->current_balance : (float) $shift->opening_cash,
         ], 201);
     }
 

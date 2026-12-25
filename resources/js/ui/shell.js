@@ -278,7 +278,7 @@ export function renderSidebarShiftCard() {
           </span>
           <span class="text-[10px] text-[#E5DACB]/70">${escapeHtml(shift.user_name || '')}</span>
         </div>
-        <p class="text-[11px] text-[#E5DACB]/80">Target Laci Kas:</p>
+        <p class="text-[11px] text-[#E5DACB]/80">Uang di Laci:</p>
         <p class="font-finance font-bold text-sm text-[#B87A3D] mt-0.5">${formatRupiah(shift.expected_cash)}</p>
         <button onclick="window.KlassiekApp.navigateTo('shift')" class="mt-2.5 w-full py-1.5 px-3 rounded-xl text-[11.5px] font-semibold text-white bg-[#B87A3D] hover:bg-[#9E652E] transition-colors">
           Kelola / Tutup Shift

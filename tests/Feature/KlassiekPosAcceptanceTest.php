@@ -460,10 +460,16 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals(300000, $closeResp['drawer_balance']);
         $this->assertTrue($closeResp['auto_transferred_to_owner']);
 
-        // Excess cash is automatically transferred from Kas Laci (1101) to Owner/Brankas (central_cash)
+        // Excess cash is automatically recorded as cash_out (Setor ke Owner, COA 3102) from Kas Laci only
         $centralAccount = CashBankAccount::where('account_type', 'central_cash')->firstOrFail();
+        $initialCentral = (float) $centralAccount->current_balance;
         $this->drawerAccount->refresh();
         $this->assertEquals(300000, $this->drawerAccount->current_balance);
+        $this->assertDatabaseHas('cash_bank_transactions', [
+            'type' => 'cash_out',
+            'from_account_id' => $this->drawerAccount->id,
+            'amount' => 1500000,
+        ]);
 
         // Background Cash Transfer API still works (e.g. moving 1,500,000 from central_cash to Bank BCA)
         Sanctum::actingAs($this->spv);
@@ -478,6 +484,7 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->bankAccount->refresh();
         $this->assertEquals(300000, $this->drawerAccount->current_balance);
         $this->assertEquals(6500000, $this->bankAccount->current_balance); // 5,000,000 + 1,500,000
+        $this->assertEquals($initialCentral - 1500000, (float) $centralAccount->fresh()->current_balance);
 
         // Shift 2 sees System Drawer Balance 300,000
         Sanctum::actingAs($this->kasir);
@@ -789,5 +796,38 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals($centralAccount->id, $purchase['cash_bank_account_id']);
         $centralAccount->refresh();
         $this->assertEquals($initialCentralBalance - 200000, (float) $centralAccount->current_balance);
+    }
+
+    public function test_open_shift_syncs_drawer_balance_when_modal_differs(): void
+    {
+        Sanctum::actingAs($this->kasir);
+        $centralAccount = CashBankAccount::where('account_type', 'central_cash')->firstOrFail();
+        $initialCentral = (float) $centralAccount->current_balance;
+
+        // Drawer starts at 300,000; open shift with 500,000 -> +200,000 cash_in (COA 3101)
+        $openResp = $this->postJson('/api/shifts/open', ['opening_cash' => 500000])
+            ->assertCreated()
+            ->json();
+
+        $this->assertEquals(500000, $openResp['drawer_balance']);
+        $this->assertEquals(500000, (float) $this->drawerAccount->fresh()->current_balance);
+        $this->assertEquals($initialCentral, (float) $centralAccount->fresh()->current_balance);
+        $this->assertDatabaseHas('cash_bank_transactions', [
+            'type' => 'cash_in',
+            'to_account_id' => $this->drawerAccount->id,
+            'amount' => 200000,
+        ]);
+
+        // Close shift with 500,000 -> discrepancy 0, excess 200,000 recorded as cash_out (COA 3102)
+        // Drawer returns cleanly to 300,000 (NOT 100,000!)
+        $closeResp = $this->postJson("/api/shifts/{$openResp['shift']['id']}/close", ['actual_cash' => 500000])
+            ->assertOk()
+            ->json();
+
+        $this->assertEquals(0, $closeResp['shift']['discrepancy']);
+        $this->assertEquals(200000, $closeResp['owner_handover_cash']);
+        $this->assertEquals(300000, $closeResp['drawer_balance']);
+        $this->assertEquals(300000, (float) $this->drawerAccount->fresh()->current_balance);
+        $this->assertEquals($initialCentral, (float) $centralAccount->fresh()->current_balance);
     }
 }
