@@ -36,14 +36,43 @@ class PurchaseController extends Controller
             }
         }
 
+        if ($startDate = $request->query('start_date')) {
+            $start = \Carbon\Carbon::parse($startDate, config('app.timezone'))->startOfDay();
+            $query->where('purchase_date', '>=', $start);
+        }
+
+        if ($endDate = $request->query('end_date')) {
+            $end = \Carbon\Carbon::parse($endDate, config('app.timezone'))->endOfDay();
+            $query->where('purchase_date', '<=', $end);
+        }
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('purchase_no', 'like', "%{$search}%")
+                    ->orWhere('expense_notes', 'like', "%{$search}%")
+                    ->orWhereHas('supplier', fn ($sq) => $sq->where('name', 'like', "%{$search}%"));
+            });
+        }
+
         $accountsQuery = CashBankAccount::where('is_active', true)->orderBy('id');
         if (! $canStockIn && $user->role === 'kasir') {
             $accountsQuery->where('account_type', 'cash_drawer');
         }
 
+        $perPage = max(10, min(500, (int) $request->query('per_page', 100)));
+        $paginator = $query->paginate($perPage);
+
         return response()->json([
-            'purchases' => $query->limit(100)->get(),
+            'purchases' => collect($paginator->items())->values(),
             'accounts' => $accountsQuery->get(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
         ]);
     }
 

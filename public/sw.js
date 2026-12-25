@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'klassiek-pos-v1.0.2';
+const CACHE_VERSION = 'klassiek-pos-145efe87a2';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -36,7 +36,8 @@ self.addEventListener('install', (event) => {
       // Offline during install or dev server mode
     }
 
-    self.skipWaiting();
+    // Do not force skipWaiting immediately so clients can display an update banner
+    // and activate cleanly when the user confirms reload (SKIP_WAITING message).
   })());
 });
 
@@ -53,6 +54,11 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+
   if (event.data && event.data.type === 'CACHE_PRODUCT_IMAGES' && Array.isArray(event.data.urls)) {
     event.waitUntil((async () => {
       const cache = await caches.open(MEDIA_CACHE);

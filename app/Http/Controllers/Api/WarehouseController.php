@@ -31,13 +31,19 @@ class WarehouseController extends Controller
         if ($materialId = $request->query('raw_material_id')) {
             $movementsQuery->where('raw_material_id', $materialId);
         }
+        if ($movementType = $request->query('movement_type')) {
+            if ($movementType !== 'all') {
+                $movementsQuery->where('type', $movementType);
+            }
+        }
+        $movementsLimit = max(10, min(500, (int) $request->query('movements_limit', 100)));
 
         $canSeeAssetValue = $request->user()->hasPermission('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
 
         return response()->json([
             'raw_materials' => $materials,
             'total_asset_value' => $canSeeAssetValue ? round((float) $materials->sum('asset_value'), 2) : null,
-            'movements' => $movementsQuery->limit(100)->get(),
+            'movements' => $movementsQuery->limit($movementsLimit)->get(),
         ]);
     }
 

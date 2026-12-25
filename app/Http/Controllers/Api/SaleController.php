@@ -50,10 +50,20 @@ class SaleController extends Controller
             $query->where('created_at', '<=', $end);
         }
 
-        $sales = $query->limit(200)->get()->map(fn (Sale $s) => self::formatSale($s, $canSeeHpp));
+        $perPage = max(10, min(500, (int) $request->query('per_page', 100)));
+        $paginator = $query->paginate($perPage);
+        $sales = collect($paginator->items())->map(fn (Sale $s) => self::formatSale($s, $canSeeHpp))->values();
 
         return response()->json([
             'sales' => $sales,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
         ]);
     }
 

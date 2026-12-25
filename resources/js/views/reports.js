@@ -114,10 +114,16 @@ export async function renderReportsView(container) {
         <input id="repEndInput" type="date" value="${repState.endDate}" class="px-2.5 py-1.5 rounded-xl bg-white border border-[#E5DACB] text-xs" />
         <button id="repApplyBtn" class="px-3 py-1.5 rounded-xl bg-[#3E2415] text-white text-xs font-semibold">Filter</button>
         <button id="repCsvBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-xs font-semibold text-[#3E2415]">
-          <i data-lucide="download" class="w-3.5 h-3.5"></i> Ekspor CSV
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
         </button>
-        <button id="repPrintBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold">
-          <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak PDF
+        <button id="repExcelBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#DCFCE7] border border-[#15803D]/25 hover:bg-[#15803D] hover:text-white text-xs font-semibold text-[#15803D] transition-colors">
+          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Excel (.xlsx)
+        </button>
+        <button id="repPdfBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> Unduh PDF
+        </button>
+        <button id="repPrintBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-xs font-semibold text-[#3E2415]">
+          <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak
         </button>
       </div>
     </section>
@@ -146,7 +152,8 @@ export async function renderReportsView(container) {
     setTimeout(() => document.body.classList.remove('printing-report'), 400);
   });
 
-  document.getElementById('repCsvBtn')?.addEventListener('click', async () => {
+  const downloadReport = async (format) => {
+    const label = format === 'xlsx' ? 'Excel' : format === 'pdf' ? 'PDF' : 'CSV';
     try {
       const token = await getAuthToken();
       const qs = new URLSearchParams({
@@ -155,26 +162,31 @@ export async function renderReportsView(container) {
         coa_id: repState.coaId || '',
         category_id: repState.categoryId || '',
         search: repState.search || '',
+        format,
       }).toString();
       const res = await fetch(`/api/reports/export/${store.reportType}?${qs}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         credentials: 'same-origin',
       });
-      if (!res.ok) throw new Error('Gagal mengekspor CSV.');
+      if (!res.ok) throw new Error(`Gagal mengekspor ${label}.`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `klassiek-${store.reportType}-${repState.endDate}.csv`;
+      a.download = `klassiek-${store.reportType}-${repState.endDate}.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast('CSV berhasil diunduh.', 'success');
+      showToast(`${label} berhasil diunduh.`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
-  });
+  };
+
+  document.getElementById('repCsvBtn')?.addEventListener('click', () => downloadReport('csv'));
+  document.getElementById('repExcelBtn')?.addEventListener('click', () => downloadReport('xlsx'));
+  document.getElementById('repPdfBtn')?.addEventListener('click', () => downloadReport('pdf'));
 
   const detail = document.getElementById('repDetailBody');
   const qs = `start_date=${encodeURIComponent(repState.startDate)}&end_date=${encodeURIComponent(repState.endDate)}`;

@@ -519,11 +519,37 @@ function openUserModal(user, isSuper, onDone) {
   });
 }
 
+const logFilter = {
+  page: 1,
+  perPage: 25,
+  search: '',
+  userId: 'all',
+  action: 'all',
+  startDate: '',
+  endDate: '',
+};
+
 export async function renderActivityLogView(container) {
   let logs = [];
+  let pagination = { current_page: 1, last_page: 1, per_page: logFilter.perPage, total: 0, from: 0, to: 0 };
+  let filterUsers = [];
+  let filterActions = [];
+
   try {
-    const resp = await apiFetch('/api/activity-logs');
+    const qs = new URLSearchParams({
+      page: String(logFilter.page),
+      per_page: String(logFilter.perPage),
+      user_id: logFilter.userId,
+      action: logFilter.action,
+      start_date: logFilter.startDate,
+      end_date: logFilter.endDate,
+      search: logFilter.search,
+    }).toString();
+    const resp = await apiFetch(`/api/activity-logs?${qs}`);
     logs = resp.logs || [];
+    pagination = resp.pagination || pagination;
+    filterUsers = resp.filters?.users || [];
+    filterActions = resp.filters?.actions || [];
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -532,12 +558,34 @@ export async function renderActivityLogView(container) {
   container.innerHTML = `
     <section class="animate-fade-up">
       <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Log Audit Aktivitas Sensitif</h1>
-      <p class="text-xs text-[#6E5849]">Jejak perubahan Harga Jual, Harga HPP, pengesahan Stok Opname, Void transaksi, dan pembaruan PIN Void.</p>
+      <p class="text-xs text-[#6E5849]">Jejak perubahan Harga Jual, Harga HPP, hak akses pengguna, pengesahan Stok Opname, Void, dan Backup/Restore.</p>
+    </section>
+
+    <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card p-4 animate-fade-up">
+      <form id="activityLogFilterForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+        <input name="search" type="text" placeholder="Cari pelaku, aksi, data..." value="${escapeHtml(logFilter.search)}" class="lg:col-span-2 px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+        <select name="user_id" data-s2-skip class="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">
+          <option value="all">Semua Pelaku</option>
+          ${filterUsers.map((u) => `<option value="${u.id}" ${String(logFilter.userId) === String(u.id) ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.role)})</option>`).join('')}
+        </select>
+        <select name="action" data-s2-skip class="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">
+          <option value="all">Semua Aksi</option>
+          ${filterActions.map((a) => `<option value="${escapeHtml(a)}" ${logFilter.action === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+        </select>
+        <input name="start_date" type="date" value="${escapeHtml(logFilter.startDate)}" title="Tanggal mulai" class="px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+        <div class="flex gap-1.5">
+          <input name="end_date" type="date" value="${escapeHtml(logFilter.endDate)}" title="Tanggal selesai" class="min-w-0 flex-1 px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+          <button type="submit" class="px-3 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold shrink-0">Filter</button>
+          <button id="logResetFilterBtn" type="button" title="Reset Filter" class="px-2.5 py-2 rounded-xl border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#6E5849] shrink-0">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </form>
     </section>
 
     <section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
       <div class="overflow-x-auto">
-        <table id="activityLogsTable" class="w-full text-left border-collapse min-w-[780px] text-xs">
+        <table data-dt-skip class="w-full text-left border-collapse min-w-[780px] text-xs">
           <thead>
             <tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
               <th class="py-3 pl-5 pr-3">Waktu</th>
@@ -549,27 +597,74 @@ export async function renderActivityLogView(container) {
             </tr>
           </thead>
           <tbody class="divide-y divide-[#E5DACB]/60">
-            ${logs
-              .map(
-                (l) => `
-                <tr class="hover:bg-[#FAF6F0]/70">
-                  <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap" data-order="${Date.parse(l.created_at) || 0}">${escapeHtml(formatDateTime(l.created_at))}</td>
-                  <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(l.user_name)} <span class="text-[10px] text-[#B87A3D] uppercase">(${escapeHtml(l.user_role || '-')})</span></td>
-                  <td class="py-3 px-3"><span class="px-2 py-0.5 rounded bg-[#F3ECE1] font-finance font-bold">${escapeHtml(l.action)}</span></td>
-                  <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(l.subject_type)} #${l.subject_id ?? '-'}</td>
-                  <td class="py-3 px-3 font-finance text-[11px] text-[#6E5849] max-w-[220px] truncate">${l.old_values ? escapeHtml(JSON.stringify(l.old_values)) : '-'}</td>
-                  <td class="py-3 pl-3 pr-5 font-finance text-[11px] text-[#3E2415] max-w-[260px] truncate">${l.new_values ? escapeHtml(JSON.stringify(l.new_values)) : '-'}</td>
-                </tr>`
-              )
-              .join('')}
+            ${
+              logs.length === 0
+                ? `<tr><td colspan="6" class="py-10 text-center text-[#6E5849]">Tidak ada log aktivitas yang cocok dengan filter.</td></tr>`
+                : logs
+                    .map(
+                      (l) => `
+                      <tr class="hover:bg-[#FAF6F0]/70">
+                        <td class="py-3 pl-5 pr-3 text-[#6E5849] whitespace-nowrap">${escapeHtml(formatDateTime(l.created_at))}</td>
+                        <td class="py-3 px-3 font-bold text-[#3E2415]">${escapeHtml(l.user_name)} <span class="text-[10px] text-[#B87A3D] uppercase">(${escapeHtml(l.user_role || '-')})</span></td>
+                        <td class="py-3 px-3"><span class="px-2 py-0.5 rounded bg-[#F3ECE1] font-finance font-bold">${escapeHtml(l.action)}</span></td>
+                        <td class="py-3 px-3 text-[#6E5849]">${escapeHtml(l.subject_type)} #${l.subject_id ?? '-'}</td>
+                        <td class="py-3 px-3 font-finance text-[11px] text-[#6E5849] max-w-[220px] truncate" title="${l.old_values ? escapeHtml(JSON.stringify(l.old_values)) : ''}">${l.old_values ? escapeHtml(JSON.stringify(l.old_values)) : '-'}</td>
+                        <td class="py-3 pl-3 pr-5 font-finance text-[11px] text-[#3E2415] max-w-[260px] truncate" title="${l.new_values ? escapeHtml(JSON.stringify(l.new_values)) : ''}">${l.new_values ? escapeHtml(JSON.stringify(l.new_values)) : '-'}</td>
+                      </tr>`
+                    )
+                    .join('')
+            }
           </tbody>
         </table>
+      </div>
+      <div class="px-5 py-3 bg-[#FAF6F0] border-t border-[#E5DACB] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#6E5849]">
+        <span>Menampilkan <strong class="text-[#3E2415] font-finance">${pagination.from}–${pagination.to}</strong> dari <strong class="text-[#3E2415] font-finance">${pagination.total}</strong> log</span>
+        <div class="flex items-center gap-2">
+          <button id="logPrevPageBtn" type="button" ${pagination.current_page <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-[#E5DACB] bg-white hover:bg-[#F3ECE1] disabled:opacity-40 font-semibold text-[#3E2415]">Sebelumnya</button>
+          <span class="font-finance font-bold text-[#3E2415]">Hal ${pagination.current_page} / ${pagination.last_page}</span>
+          <button id="logNextPageBtn" type="button" ${pagination.current_page >= pagination.last_page ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-[#E5DACB] bg-white hover:bg-[#F3ECE1] disabled:opacity-40 font-semibold text-[#3E2415]">Berikutnya</button>
+        </div>
       </div>
     </section>
   `;
 
   refreshIcons();
-  enhanceContainerUI(container);
+
+  document.getElementById('activityLogFilterForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target;
+    logFilter.search = f.search.value.trim();
+    logFilter.userId = f.user_id.value;
+    logFilter.action = f.action.value;
+    logFilter.startDate = f.start_date.value;
+    logFilter.endDate = f.end_date.value;
+    logFilter.page = 1;
+    renderActivityLogView(container);
+  });
+
+  document.getElementById('logResetFilterBtn')?.addEventListener('click', () => {
+    logFilter.search = '';
+    logFilter.userId = 'all';
+    logFilter.action = 'all';
+    logFilter.startDate = '';
+    logFilter.endDate = '';
+    logFilter.page = 1;
+    renderActivityLogView(container);
+  });
+
+  document.getElementById('logPrevPageBtn')?.addEventListener('click', () => {
+    if (logFilter.page > 1) {
+      logFilter.page--;
+      renderActivityLogView(container);
+    }
+  });
+
+  document.getElementById('logNextPageBtn')?.addEventListener('click', () => {
+    if (logFilter.page < pagination.last_page) {
+      logFilter.page++;
+      renderActivityLogView(container);
+    }
+  });
 }
 
 function openUserPermissionsModal(user, meta, isSuper, onDone) {

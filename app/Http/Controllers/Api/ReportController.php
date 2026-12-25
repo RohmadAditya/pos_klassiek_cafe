@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChartOfAccount;
+use App\Services\ReportExportService;
 use App\Services\ReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
@@ -74,8 +76,44 @@ class ReportController extends Controller
         );
     }
 
-    public function exportCsv(Request $request, string $type, ReportService $reports): StreamedResponse|JsonResponse
+    public function exportExcel(Request $request, string $type, ReportService $reports, ReportExportService $exporter): StreamedResponse|JsonResponse
     {
+        $user = $request->user();
+        $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
+        if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {
+            return response()->json(['message' => '403 Forbidden'], 403);
+        }
+
+        $dataset = $exporter->buildDataset($type, $request, $reports);
+        $filename = "klassiek-{$type}-" . now()->format('Ymd-His') . '.xlsx';
+
+        return $exporter->toExcelResponse($dataset, $filename);
+    }
+
+    public function exportPdf(Request $request, string $type, ReportService $reports, ReportExportService $exporter): Response|JsonResponse
+    {
+        $user = $request->user();
+        $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
+        if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {
+            return response()->json(['message' => '403 Forbidden'], 403);
+        }
+
+        $dataset = $exporter->buildDataset($type, $request, $reports);
+        $filename = "klassiek-{$type}-" . now()->format('Ymd-His') . '.pdf';
+
+        return $exporter->toPdfResponse($dataset, $filename);
+    }
+
+    public function exportCsv(Request $request, string $type, ReportService $reports, ReportExportService $exporter): StreamedResponse|Response|JsonResponse
+    {
+        $format = strtolower((string) $request->query('format', 'csv'));
+        if ($format === 'xlsx' || $format === 'excel') {
+            return $this->exportExcel($request, $type, $reports, $exporter);
+        }
+        if ($format === 'pdf') {
+            return $this->exportPdf($request, $type, $reports, $exporter);
+        }
+
         $user = $request->user();
         $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
         if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {

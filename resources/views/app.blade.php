@@ -187,13 +187,71 @@
   <!-- TOAST NOTIFICATION STACK -->
   <div id="toastStack" class="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-[70] flex flex-col gap-2.5 pointer-events-none sm:max-w-sm sm:w-full"></div>
 
+  <!-- PWA UPDATE NOTIFICATION BANNER -->
+  <div id="pwaUpdateBanner" class="hidden fixed bottom-4 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:bottom-5 z-[80] bg-[#3E2415] text-[#FAF6F0] border border-[#B87A3D]/60 shadow-float rounded-2xl px-4 py-3 flex items-center gap-3 max-w-md w-auto">
+    <span class="w-2.5 h-2.5 rounded-full bg-[#B87A3D] shrink-0"></span>
+    <p class="text-xs font-medium flex-1">Versi baru aplikasi tersedia. Muat ulang untuk memperbarui.</p>
+    <button id="pwaReloadBtn" type="button" class="px-3 py-1.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shrink-0 transition-colors">Muat ulang</button>
+    <button id="pwaDismissUpdateBtn" type="button" aria-label="Tutup" class="p-1 text-[#E5DACB]/70 hover:text-white shrink-0">&times;</button>
+  </div>
+
   <!-- HIDDEN 58MM PRINT TARGET (For Browser Print Fallback @media print) -->
   <div id="thermalPrintRoot" class="hidden"></div>
 
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      let waitingWorker = null;
+      let refreshing = false;
+
+      const showUpdateBanner = (worker) => {
+        waitingWorker = worker;
+        const banner = document.getElementById('pwaUpdateBanner');
+        if (banner) banner.classList.remove('hidden');
+      };
+
+      document.getElementById('pwaReloadBtn')?.addEventListener('click', () => {
+        if (waitingWorker) {
+          waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          window.location.reload();
+        }
+      });
+
+      document.getElementById('pwaDismissUpdateBtn')?.addEventListener('click', () => {
+        document.getElementById('pwaUpdateBanner')?.classList.add('hidden');
+      });
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+
+      window.addEventListener('load', async () => {
+        try {
+          const reg = await navigator.serviceWorker.register('/sw.js');
+
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            showUpdateBanner(reg.waiting);
+          }
+
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateBanner(installing);
+              }
+            });
+          });
+
+          // Periodically check for updates while online
+          const checkUpdate = () => {
+            if (navigator.onLine) reg.update().catch(() => {});
+          };
+          setInterval(checkUpdate, 30 * 60 * 1000);
+          window.addEventListener('focus', checkUpdate);
+        } catch (_) {}
       });
     }
   </script>

@@ -26,12 +26,32 @@ class ShiftController extends Controller
             });
         }
 
-        $shifts = $query->limit(30)->get()->map(function (Shift $s) use ($pos) {
+        if ($startDate = $request->query('start_date')) {
+            $start = \Carbon\Carbon::parse($startDate, config('app.timezone'))->startOfDay();
+            $query->where('opened_at', '>=', $start);
+        }
+
+        if ($endDate = $request->query('end_date')) {
+            $end = \Carbon\Carbon::parse($endDate, config('app.timezone'))->endOfDay();
+            $query->where('opened_at', '<=', $end);
+        }
+
+        $perPage = max(10, min(200, (int) $request->query('per_page', 30)));
+        $paginator = $query->paginate($perPage);
+        $shifts = collect($paginator->items())->map(function (Shift $s) use ($pos) {
             return $this->formatShift($s, $pos);
-        });
+        })->values();
 
         return response()->json([
             'shifts' => $shifts,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
         ]);
     }
 

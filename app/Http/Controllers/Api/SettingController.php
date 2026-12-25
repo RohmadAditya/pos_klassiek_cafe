@@ -294,10 +294,48 @@ class SettingController extends Controller
         ];
     }
 
-    public function activityLogs(): JsonResponse
+    public function activityLogs(Request $request): JsonResponse
     {
-        $logs = ActivityLog::with('user')->latest('created_at')->latest('id')->limit(120)->get()->map(fn (ActivityLog $l) => [
+        $perPage = max(10, min(100, (int) $request->query('per_page', 30)));
+        $query = ActivityLog::with('user')->latest('created_at')->latest('id');
+
+        if ($userId = $request->query('user_id')) {
+            if ($userId !== 'all') {
+                $query->where('user_id', (int) $userId);
+            }
+        }
+
+        if ($action = trim((string) $request->query('action', ''))) {
+            if ($action !== 'all') {
+                $query->where('action', $action);
+            }
+        }
+
+        if ($startDate = $request->query('start_date')) {
+            $start = \Carbon\Carbon::parse($startDate, config('app.timezone'))->startOfDay();
+            $query->where('created_at', '>=', $start);
+        }
+
+        if ($endDate = $request->query('end_date')) {
+            $end = \Carbon\Carbon::parse($endDate, config('app.timezone'))->endOfDay();
+            $query->where('created_at', '<=', $end);
+        }
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('action', 'like', "%{$search}%")
+                    ->orWhere('subject_type', 'like', "%{$search}%")
+                    ->orWhere('old_values_json', 'like', "%{$search}%")
+                    ->orWhere('new_values_json', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        $logs = collect($paginator->items())->map(fn (ActivityLog $l) => [
             'id' => $l->id,
+            'user_id' => $l->user_id,
             'user_name' => $l->user?->name ?? 'Sistem',
             'user_role' => $l->user?->role,
             'action' => $l->action,
@@ -306,9 +344,23 @@ class SettingController extends Controller
             'old_values' => $l->old_values_json,
             'new_values' => $l->new_values_json,
             'created_at' => $l->created_at?->toIso8601String(),
-        ]);
+        ])->values();
 
-        return response()->json(['logs' => $logs]);
+        return response()->json([
+            'logs' => $logs,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+            'filters' => [
+                'users' => User::orderBy('name')->get(['id', 'name', 'role']),
+                'actions' => ActivityLog::query()->distinct()->orderBy('action')->pluck('action'),
+            ],
+        ]);
     }
 
     public function backup(BackupService $backups): JsonResponse
