@@ -166,6 +166,25 @@ class ShiftController extends Controller
         return response()->json(['message' => "Sesi Shift {$code} berhasil dihapus."]);
     }
 
+    public function adjustCash(Request $request, Shift $shift, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'in:top_up,drop'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'note' => ['required', 'string', 'min:2', 'max:300'],
+        ]);
+
+        $result = $pos->adjustShiftCash($shift, $request->user(), $validated);
+        $label = $validated['type'] === 'top_up' ? 'Tambah modal laci' : 'Setor kas ke Owner';
+
+        return response()->json([
+            'message' => "{$label} sebesar Rp " . number_format((float) $validated['amount'], 0, ',', '.') . " berhasil dicatat.",
+            'shift' => $this->formatShift($result['shift'], $pos),
+            'drawer_balance' => $result['drawer_balance'],
+            'transaction' => $result['transaction'],
+        ]);
+    }
+
     private function formatShift(Shift $shift, PosTransactionService $pos): array
     {
         $cashSales = (float) Sale::where('shift_id', $shift->id)
@@ -183,6 +202,15 @@ class ShiftController extends Controller
             ->where('funding_source', 'cash_drawer')
             ->sum('total_amount');
 
+        $adjustments = \App\Models\CashBankTransaction::with('user')
+            ->where('shift_id', $shift->id)
+            ->where('status', 'posted')
+            ->orderByDesc('trx_date')
+            ->get();
+
+        $topUpTotal = (float) $adjustments->where('type', 'cash_in')->sum('amount');
+        $dropTotal = (float) $adjustments->where('type', 'cash_out')->sum('amount');
+
         $expectedCash = $shift->status === 'open'
             ? $pos->computeExpectedCash($shift)
             : (float) $shift->expected_cash;
@@ -199,6 +227,17 @@ class ShiftController extends Controller
             'cash_sales_total' => round($cashSales, 2),
             'non_cash_sales_total' => round($nonCashSales, 2),
             'cash_drawer_purchases_total' => round($cashPurchases, 2),
+            'cash_top_up_total' => round($topUpTotal, 2),
+            'cash_drop_total' => round($dropTotal, 2),
+            'cash_adjustments' => $adjustments->map(fn ($t) => [
+                'id' => $t->id,
+                'trx_no' => $t->trx_no,
+                'type' => $t->type === 'cash_in' ? 'top_up' : 'drop',
+                'amount' => (float) $t->amount,
+                'description' => $t->description,
+                'user_name' => $t->user?->name,
+                'trx_date' => $t->trx_date?->toIso8601String(),
+            ])->values(),
             'expected_cash' => round($expectedCash, 2),
             'actual_cash' => $shift->actual_cash !== null ? (float) $shift->actual_cash : null,
             'discrepancy' => (float) $shift->discrepancy,

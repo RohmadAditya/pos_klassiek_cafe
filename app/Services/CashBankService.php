@@ -95,6 +95,7 @@ class CashBankService
                 'to_account_id' => $type === 'cash_in' ? $account->id : null,
                 'coa_id' => $contraCoa->id,
                 'user_id' => $user->id,
+                'shift_id' => $data['shift_id'] ?? null,
                 'amount' => $amount,
                 'description' => $data['description'] ?? $contraCoa->name,
                 'status' => 'posted',

@@ -15,6 +15,7 @@ class CashBankTransaction extends Model
         'to_account_id',
         'coa_id',
         'user_id',
+        'shift_id',
         'amount',
         'description',
         'status',
@@ -43,5 +44,10 @@ class CashBankTransaction extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
     }
 }

@@ -30,6 +30,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/shifts', [ShiftController::class, 'index']);
         Route::get('/shifts/current', [ShiftController::class, 'current']);
         Route::post('/shifts/open', [ShiftController::class, 'open']);
+        Route::post('/shifts/{shift}/adjust-cash', [ShiftController::class, 'adjustCash']);
         Route::post('/shifts/{shift}/close', [ShiftController::class, 'close']);
         Route::put('/shifts/{shift}', [ShiftController::class, 'update']);
         Route::delete('/shifts/{shift}', [ShiftController::class, 'destroy']);

@@ -163,6 +163,22 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
           <span>Stock In / Operasional Harian dari Laci</span>
           <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drawer_purchases_total || 0)}</span>
         </div>
+        ${
+          Number(active.cash_top_up_total || 0) > 0
+            ? `<div class="flex justify-between text-[#6E5849]">
+                 <span>Tambah Modal Tengah Shift</span>
+                 <span class="font-finance font-semibold text-[#15803D]">+${formatRupiah(active.cash_top_up_total)}</span>
+               </div>`
+            : ''
+        }
+        ${
+          Number(active.cash_drop_total || 0) > 0
+            ? `<div class="flex justify-between text-[#6E5849]">
+                 <span>Setor Kas Tengah Shift ke Owner</span>
+                 <span class="font-finance font-semibold text-[#B91C1C]">-${formatRupiah(active.cash_drop_total)}</span>
+               </div>`
+            : ''
+        }
         <div class="flex justify-between text-sm font-bold text-[#3E2415] pt-2 border-t border-[#E5DACB]">
           <span>Kas Laci Sistem</span>
           <span class="font-finance">${formatRupiah(active.expected_cash)}</span>
@@ -283,6 +299,105 @@ function openCloseShiftModal(active, defaultFloat, onDone) {
   });
 }
 
+function openAdjustShiftCashModal(active, onDone) {
+  openModal(`
+    <div class="px-6 py-4 bg-[#3E2415] text-[#FAF6F0] flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-base">Tambah / Setor Kas — Shift ${escapeHtml(active.shift_code)}</h3>
+        <p class="text-[11px] text-[#E5DACB]/80">Catat penambahan uang receh/modal atau setor sebagian kas ke Owner di tengah shift.</p>
+      </div>
+      <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="adjustShiftCashForm" class="p-6 space-y-4 text-xs">
+      <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] flex items-center justify-between">
+        <span class="text-[#6E5849] font-medium">Kas Laci Sistem Saat Ini</span>
+        <span class="font-finance font-bold text-base text-[#3E2415]">${formatRupiah(active.expected_cash)}</span>
+      </div>
+
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Jenis Mutasi Kas *</label>
+        <select id="adjustCashTypeSelect" name="type" class="w-full px-3 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-semibold text-[#3E2415] outline-none focus:border-[#B87A3D]">
+          <option value="drop">Setor Sebagian ke Owner (Cash Drop)</option>
+          <option value="top_up">Tambah Modal ke Laci (Top-Up)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Nominal (Rp) *</label>
+        <input id="adjustCashAmountInput" name="amount" type="text" inputmode="decimal" data-an="currency" required placeholder="Contoh: 100.000" class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance font-bold text-sm text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+        <p id="adjustCashPreview" class="mt-1.5 text-[11px] font-medium text-[#6E5849]"></p>
+      </div>
+
+      <div>
+        <label class="block font-bold text-[#3E2415] mb-1">Keterangan / Alasan *</label>
+        <input name="note" type="text" required minlength="2" placeholder="Contoh: Amankan uang besar / tambah receh kembalian" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white font-semibold">Simpan Mutasi Kas</button>
+      </div>
+    </form>
+  `);
+
+  const typeSel = document.getElementById('adjustCashTypeSelect');
+  const amtInp = document.getElementById('adjustCashAmountInput');
+  const preview = document.getElementById('adjustCashPreview');
+  const updatePreview = () => {
+    if (!typeSel || !amtInp || !preview) return;
+    const amt = getNumericValue(amtInp, 0);
+    const before = Number(active.expected_cash || 0);
+    if (amt <= 0) {
+      preview.textContent = '';
+      return;
+    }
+    const isDrop = typeSel.value === 'drop';
+    const after = isDrop ? before - amt : before + amt;
+    if (isDrop && after < 0) {
+      preview.className = 'mt-1.5 text-[11px] font-semibold text-[#B91C1C]';
+      preview.textContent = `Nominal melebihi Kas Laci Sistem (${formatRupiah(before)}).`;
+    } else {
+      preview.className = `mt-1.5 text-[11px] font-semibold ${isDrop ? 'text-[#B45309]' : 'text-[#15803D]'}`;
+      preview.textContent = `Perkiraan Kas Laci Sistem setelah transaksi: ${formatRupiah(after)}`;
+    }
+  };
+  typeSel?.addEventListener('change', updatePreview);
+  amtInp?.addEventListener('input', updatePreview);
+
+  document.getElementById('adjustShiftCashForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    await withSubmitGuard(f, async () => {
+      const amount = getNumericValue(f.amount, 0);
+      if (amount <= 0) {
+        showToast('Nominal harus lebih dari 0.', 'warning');
+        return;
+      }
+      try {
+        const resp = await apiFetch(`/api/shifts/${active.id}/adjust-cash`, {
+          method: 'POST',
+          body: JSON.stringify({
+            type: f.type.value,
+            amount,
+            note: f.note.value.trim(),
+          }),
+        });
+        store.activeShift = resp.shift;
+        store.drawerBalance = Number(resp.drawer_balance ?? store.drawerBalance);
+        await idbSet('active_shift', store.activeShift);
+        await idbSet('drawer_balance', store.drawerBalance);
+        renderSidebar();
+        updateTopbarStatus();
+        closeModal();
+        showToast(resp.message, 'success');
+        await onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+
 function openEditShiftNotesModal(sh, onDone) {
   openModal(`
     <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
@@ -366,7 +481,10 @@ export async function renderShiftView(container) {
             ? `<button id="openShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
                  <i data-lucide="plus" class="w-4 h-4 text-[#B87A3D]"></i> Buka Shift Baru
                </button>`
-            : `<button id="previewActiveZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
+            : `<button id="adjustShiftCashBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
+                 <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Tambah / Setor Kas
+               </button>
+               <button id="previewActiveZBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5DACB] hover:bg-[#F3ECE1] text-[#3E2415] text-xs font-semibold">
                  <i data-lucide="printer" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Pratinjau Z-Report
                </button>
                <button id="closeShiftTriggerBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B87A3D] hover:bg-[#9E652E] text-white text-xs font-semibold shadow-xs">
@@ -390,9 +508,51 @@ export async function renderShiftView(container) {
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Modal Awal</span><span class="font-finance font-bold text-sm">${formatRupiah(active.opening_cash)}</span></div>
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Penjualan Tunai</span><span class="font-finance font-bold text-sm text-[#DCFCE7]">+${formatRupiah(active.cash_sales_total || 0)}</span></div>
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Non-Tunai</span><span class="font-finance font-bold text-sm">${formatRupiah(active.non_cash_sales_total || 0)}</span></div>
+               ${
+                 Number(active.cash_top_up_total || 0) > 0
+                   ? `<div><span class="text-[#E5DACB]/70 block text-[10.5px]">Tambah Modal</span><span class="font-finance font-bold text-sm text-[#DCFCE7]">+${formatRupiah(active.cash_top_up_total)}</span></div>`
+                   : ''
+               }
+               ${
+                 Number(active.cash_drop_total || 0) > 0
+                   ? `<div><span class="text-[#E5DACB]/70 block text-[10.5px]">Setor Shift</span><span class="font-finance font-bold text-sm text-[#FEE2E2]">-${formatRupiah(active.cash_drop_total)}</span></div>`
+                   : ''
+               }
                <div><span class="text-[#E5DACB]/70 block text-[10.5px]">Kas Laci Sistem</span><span class="font-finance font-bold text-base text-[#B87A3D]">${formatRupiah(active.expected_cash)}</span></div>
              </div>
-           </section>`
+           </section>
+           ${
+             Array.isArray(active.cash_adjustments) && active.cash_adjustments.length > 0
+               ? `<section class="bg-white rounded-2xl border border-[#E5DACB] shadow-card overflow-hidden animate-fade-up">
+                    <div class="px-5 py-3.5 border-b border-[#E5DACB] flex items-center justify-between">
+                      <h3 class="font-bold text-sm text-[#3E2415]">Mutasi Kas Tengah Shift (${escapeHtml(active.shift_code)})</h3>
+                      <span class="text-xs text-[#6E5849]">${active.cash_adjustments.length} catatan</span>
+                    </div>
+                    <div class="divide-y divide-[#E5DACB]/60 text-xs">
+                      ${active.cash_adjustments
+                        .map(
+                          (adj) => `
+                        <div class="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                              <span class="px-2 py-0.5 rounded-lg text-[10.5px] font-bold ${
+                                adj.type === 'top_up' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
+                              }">${adj.type === 'top_up' ? 'Tambah Modal' : 'Setor ke Owner'}</span>
+                              <span class="font-finance text-[11px] font-semibold text-[#6E5849]">${escapeHtml(adj.trx_no)}</span>
+                            </div>
+                            <p class="text-[#3E2415] mt-0.5">${escapeHtml(adj.description || '-')}</p>
+                            <p class="text-[10.5px] text-[#6E5849]">${escapeHtml(formatDateTime(adj.trx_date))} · ${escapeHtml(adj.user_name || '-')}</p>
+                          </div>
+                          <span class="font-finance font-bold text-sm ${adj.type === 'top_up' ? 'text-[#15803D]' : 'text-[#B91C1C]'}">
+                            ${adj.type === 'top_up' ? '+' : '-'}${formatRupiah(adj.amount)}
+                          </span>
+                        </div>`
+                        )
+                        .join('')}
+                    </div>
+                  </section>`
+               : ''
+           }`
         : ''
     }
 
@@ -492,6 +652,10 @@ export async function renderShiftView(container) {
 
   document.getElementById('openShiftTriggerBtn')?.addEventListener('click', () => {
     openShiftModal(drawerBalance, defaultFloat, reload);
+  });
+
+  document.getElementById('adjustShiftCashBtn')?.addEventListener('click', () => {
+    if (active) openAdjustShiftCashModal(active, reload);
   });
 
   document.getElementById('closeShiftTriggerBtn')?.addEventListener('click', () => {

@@ -164,6 +164,70 @@ class PosTransactionService
         });
     }
 
+    public function adjustShiftCash(Shift $shift, User $actor, array $data): array
+    {
+        return DB::transaction(function () use ($shift, $actor, $data) {
+            $lockedShift = Shift::lockForUpdate()->findOrFail($shift->id);
+            if ($lockedShift->status !== 'open') {
+                throw ValidationException::withMessages([
+                    'shift' => ['Penyesuaian kas hanya dapat dilakukan pada shift yang masih aktif.'],
+                ]);
+            }
+
+            $type = $data['type']; // top_up | drop
+            if (! in_array($type, ['top_up', 'drop'], true)) {
+                throw ValidationException::withMessages([
+                    'type' => ['Jenis mutasi harus Tambah Modal (top_up) atau Setor Sebagian (drop).'],
+                ]);
+            }
+
+            $amount = round((float) $data['amount'], 2);
+            if ($amount <= 0) {
+                throw ValidationException::withMessages([
+                    'amount' => ['Nominal harus lebih dari 0.'],
+                ]);
+            }
+
+            $drawerAccount = CashBankAccount::lockForUpdate()
+                ->where('account_type', 'cash_drawer')
+                ->where('is_active', true)
+                ->firstOrFail();
+
+            $expectedBefore = $this->computeExpectedCash($lockedShift);
+            if ($type === 'drop' && $amount > $expectedBefore) {
+                throw ValidationException::withMessages([
+                    'amount' => ['Nominal setor melebihi Kas Laci Sistem saat ini (Rp ' . number_format($expectedBefore, 0, ',', '.') . ').'],
+                ]);
+            }
+
+            $coaCode = $type === 'top_up' ? '3101' : '3102';
+            $contraCoa = \App\Models\ChartOfAccount::where('code', $coaCode)->firstOrFail();
+            $note = trim((string) ($data['note'] ?? ''));
+            $defaultDesc = $type === 'top_up'
+                ? "Tambah modal laci Shift {$lockedShift->shift_code}"
+                : "Setor kas tengah Shift {$lockedShift->shift_code} ke Owner";
+
+            $trx = $this->cashBank->recordNonCashierTransaction($actor, [
+                'type' => $type === 'top_up' ? 'cash_in' : 'cash_out',
+                'account_id' => $drawerAccount->id,
+                'coa_id' => $contraCoa->id,
+                'shift_id' => $lockedShift->id,
+                'amount' => $amount,
+                'trx_date' => now()->toIso8601String(),
+                'description' => $note !== '' ? "{$defaultDesc} — {$note}" : $defaultDesc,
+            ]);
+
+            $lockedShift->expected_cash = $this->computeExpectedCash($lockedShift);
+            $lockedShift->save();
+
+            return [
+                'shift' => $lockedShift->fresh('user'),
+                'transaction' => $trx,
+                'drawer_balance' => (float) $drawerAccount->fresh()->current_balance,
+            ];
+        });
+    }
+
     public function computeExpectedCash(Shift $shift): float
     {
         $cashSales = (float) Sale::query()
@@ -177,7 +241,19 @@ class PosTransactionService
             ->where('funding_source', 'cash_drawer')
             ->sum('total_amount');
 
-        return round((float) $shift->opening_cash + $cashSales - $cashPurchases, 2);
+        $topUps = (float) \App\Models\CashBankTransaction::query()
+            ->where('shift_id', $shift->id)
+            ->where('status', 'posted')
+            ->where('type', 'cash_in')
+            ->sum('amount');
+
+        $drops = (float) \App\Models\CashBankTransaction::query()
+            ->where('shift_id', $shift->id)
+            ->where('status', 'posted')
+            ->where('type', 'cash_out')
+            ->sum('amount');
+
+        return round((float) $shift->opening_cash + $cashSales + $topUps - $cashPurchases - $drops, 2);
     }
 
     public function createSale(User $user, array $data): Sale

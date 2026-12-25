@@ -213,6 +213,12 @@ export function buildShiftZReportLines(shift, settings = {}) {
   push(padPair('Modal Awal', formatRupiah(shift.opening_cash)));
   push(padPair('Jual Tunai', formatRupiah(shift.cash_sales_total || 0)));
   push(padPair('Jual Non-Tunai', formatRupiah(shift.non_cash_sales_total || 0)));
+  if (Number(shift.cash_top_up_total || 0) > 0) {
+    push(padPair('Tambah Modal', '+' + formatRupiah(shift.cash_top_up_total)));
+  }
+  if (Number(shift.cash_drop_total || 0) > 0) {
+    push(padPair('Setor Shift', '-' + formatRupiah(shift.cash_drop_total)));
+  }
   push(padPair('Keluar Laci', '-' + formatRupiah(shift.cash_drawer_purchases_total || 0)));
   push(SEP);
   push(padPair('Kas Sistem', formatRupiah(shift.expected_cash)), true);

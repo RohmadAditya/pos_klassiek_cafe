@@ -830,4 +830,51 @@ class KlassiekPosAcceptanceTest extends TestCase
         $this->assertEquals(300000, (float) $this->drawerAccount->fresh()->current_balance);
         $this->assertEquals($initialCentral, (float) $centralAccount->fresh()->current_balance);
     }
+
+    public function test_mid_shift_cash_top_up_and_drop(): void
+    {
+        Sanctum::actingAs($this->kasir);
+        $shift = $this->postJson('/api/shifts/open', ['opening_cash' => 300000])
+            ->assertCreated()
+            ->json('shift');
+
+        // Top-up +100,000 (tambah uang receh)
+        $topUp = $this->postJson("/api/shifts/{$shift['id']}/adjust-cash", [
+            'type' => 'top_up',
+            'amount' => 100000,
+            'note' => 'Tambah receh kembalian',
+        ])->assertOk()->json();
+
+        $this->assertEquals(400000, $topUp['shift']['expected_cash']);
+        $this->assertEquals(100000, $topUp['shift']['cash_top_up_total']);
+        $this->assertEquals(400000, $topUp['drawer_balance']);
+
+        // Drop exceeding expected_cash (500,000 > 400,000) is rejected
+        $this->postJson("/api/shifts/{$shift['id']}/adjust-cash", [
+            'type' => 'drop',
+            'amount' => 500000,
+            'note' => 'Terlalu besar',
+        ])->assertStatus(422);
+
+        // Valid drop -50,000 to Owner
+        $drop = $this->postJson("/api/shifts/{$shift['id']}/adjust-cash", [
+            'type' => 'drop',
+            'amount' => 50000,
+            'note' => 'Setor sebagian siang',
+        ])->assertOk()->json();
+
+        $this->assertEquals(350000, $drop['shift']['expected_cash']);
+        $this->assertEquals(50000, $drop['shift']['cash_drop_total']);
+        $this->assertEquals(350000, $drop['drawer_balance']);
+        $this->assertCount(2, $drop['shift']['cash_adjustments']);
+
+        // Close shift with 350,000 -> discrepancy 0, handover 50,000, drawer back to 300,000
+        $closeResp = $this->postJson("/api/shifts/{$shift['id']}/close", ['actual_cash' => 350000])
+            ->assertOk()
+            ->json();
+
+        $this->assertEquals(0, $closeResp['shift']['discrepancy']);
+        $this->assertEquals(50000, $closeResp['owner_handover_cash']);
+        $this->assertEquals(300000, $closeResp['drawer_balance']);
+    }
 }
