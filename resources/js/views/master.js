@@ -3,7 +3,7 @@ import { precacheProductImages } from '../pwa/sync.js';
 import { can, canSeeHpp, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, getNumericValue, initDataTables, withSubmitGuard } from '../ui/plugins.js';
 import { closeModal, openConfirmDeleteModal, openModal, showToast } from '../ui/shell.js';
-import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg, renderUnitOptions } from '../utils/format.js';
+import { escapeHtml, formatDateOnly, formatRupiah, productFallbackSvg, renderUnitOptions, sanitizeHexColor } from '../utils/format.js';
 import { compressProductImage } from '../utils/image-compressor.js';
 
 const MASTER_META = {
@@ -219,7 +219,7 @@ export async function renderMasterSectionView(container, section = 'products') {
                 .map(
                   (c) => `<tr class="hover:bg-[#FAF6F0]">
                     <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(c.name)}</td>
-                    <td class="py-3 px-3"><span class="inline-flex items-center gap-1.5 font-finance"><span class="w-4 h-4 rounded-md border border-[#E5DACB]" style="background:${escapeHtml(c.badge_color)}"></span>${escapeHtml(c.badge_color)}</span></td>
+                    <td class="py-3 px-3"><span class="inline-flex items-center gap-1.5 font-finance"><span class="w-4 h-4 rounded-md border border-[#E5DACB]" style="background:${sanitizeHexColor(c.badge_color)}"></span>${escapeHtml(c.badge_color)}</span></td>
                     <td class="py-3 px-3 font-finance" data-order="${Number(c.sort_order) || 0}">${c.sort_order}</td>
                     <td class="py-3 px-3 font-finance" data-order="${Number(c.products_count) || 0}">${c.products_count ?? 0}</td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">${

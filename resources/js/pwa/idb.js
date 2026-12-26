@@ -166,3 +166,19 @@ export async function getCachedProductImageDataUrl(url) {
     return null;
   }
 }
+
+export async function clearClientSessionData({ clearOutbox = true } = {}) {
+  try {
+    const db = await openDb();
+    const stores = clearOutbox ? ['kv', 'outbox'] : ['kv'];
+    await new Promise((resolve) => {
+      const tx = db.transaction(stores, 'readwrite');
+      tx.objectStore('kv').clear();
+      if (clearOutbox) {
+        tx.objectStore('outbox').clear();
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch (_) {}
+}

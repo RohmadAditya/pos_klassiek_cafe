@@ -77,7 +77,13 @@ export function generateOfflineInvoiceNo(shiftCode, clientUuid) {
   return `INV-${yy}${mm}${dd}-${sc}-${suffix}`;
 }
 
+export function sanitizeHexColor(color, fallback = '#B87A3D') {
+  const val = String(color ?? '').trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(val) ? val : fallback;
+}
+
 export function productFallbackSvg(name = 'KL', color = '#B87A3D') {
+  const safeColor = sanitizeHexColor(color, '#B87A3D');
   const initials = String(name || 'KL')
     .trim()
     .split(/\s+/)
@@ -88,8 +94,8 @@ export function productFallbackSvg(name = 'KL', color = '#B87A3D') {
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
     <rect width="160" height="160" fill="#F3ECE1"/>
-    <circle cx="80" cy="66" r="31" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-opacity="0.22" stroke-width="1.5"/>
-    <g transform="translate(62, 48) scale(1.5)" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="80" cy="66" r="31" fill="${safeColor}" fill-opacity="0.12" stroke="${safeColor}" stroke-opacity="0.22" stroke-width="1.5"/>
+    <g transform="translate(62, 48) scale(1.5)" fill="none" stroke="${safeColor}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
       <path d="M10 2v2"/>
       <path d="M14 2v2"/>
       <path d="M6 2v2"/>

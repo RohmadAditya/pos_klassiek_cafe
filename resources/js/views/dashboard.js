@@ -2,7 +2,7 @@ import Chart from 'chart.js/auto';
 import { apiFetch, isAbortError } from '../api.js';
 import { canSeeHpp, destroyAllCharts, getViewRenderState, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, initDataTables } from '../ui/plugins.js';
-import { escapeHtml, formatCompactRupiah, formatDateOnly, formatDateTime, formatRupiah, todayYmd } from '../utils/format.js';
+import { escapeHtml, formatCompactRupiah, formatDateOnly, formatDateTime, formatRupiah, sanitizeHexColor, todayYmd } from '../utils/format.js';
 
 const dashFilter = {
   preset: 'month',
@@ -339,13 +339,13 @@ function paintDashboardData(data) {
                       <div class="space-y-1">
                         <div class="flex items-center justify-between gap-2">
                           <span class="inline-flex items-center gap-1.5 font-semibold text-[#3E2415] truncate">
-                            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${escapeHtml(c.badge_color || '#B87A3D')}"></span>
+                            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${sanitizeHexColor(c.badge_color)}"></span>
                             ${escapeHtml(c.name)} <span class="text-[10.5px] font-normal text-[#6E5849]">(${c.qty} item)</span>
                           </span>
                           <span class="font-finance font-bold text-[#3E2415] shrink-0">${formatCompactRupiah(c.total)} <span class="text-[10.5px] text-[#6E5849] font-normal">(${c.pct}%)</span></span>
                         </div>
                         <div class="w-full h-1.5 rounded-full bg-[#F3ECE1] overflow-hidden">
-                          <div class="h-full rounded-full" style="width: ${Math.min(100, Math.max(2, c.pct))}%; background-color: ${escapeHtml(c.badge_color || '#B87A3D')}"></div>
+                          <div class="h-full rounded-full" style="width: ${Math.min(100, Math.max(2, c.pct))}%; background-color: ${sanitizeHexColor(c.badge_color)}"></div>
                         </div>
                       </div>`
                     )

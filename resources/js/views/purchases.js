@@ -372,7 +372,7 @@ async function renderPurchaseSectionView(container, expenseType) {
                         : ''
                     }
                     ${
-                      canDelete
+                      canDelete && hasRole('superadmin', 'owner') && p.status === 'active'
                         ? `<button data-del-pur="${p.id}" data-pur-no="${escapeHtml(p.purchase_no)}" class="pur-del-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] hover:bg-[#B91C1C] hover:text-white text-[#B91C1C] font-semibold transition-colors">
                              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
                            </button>`

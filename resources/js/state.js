@@ -343,4 +343,27 @@ export function clearPosDraft() {
   } catch (_) {}
 }
 
+export function resetClientStore() {
+  store.user = null;
+  store.settings = {};
+  store.categories = [];
+  store.products = [];
+  store.productAddons = [];
+  store.rawMaterials = [];
+  store.promos = [];
+  store.suppliers = [];
+  store.paymentMethods = [];
+  store.drawerBalance = 0;
+  store.activeShift = null;
+  store.recentSales = [];
+  store.imageDataUrlMap = {};
+  store.outboxCount = 0;
+  store.lastSyncedAt = null;
+  store.prefillTransfer = null;
+  store.pos.categoryId = 'all';
+  store.pos.search = '';
+  store.pos.paymentMethodId = null;
+  clearPosDraft();
+}
+
 loadPosDraft();

@@ -562,6 +562,26 @@ class InventoryService
         DB::transaction(function () use ($purchase, $user) {
             $locked = Purchase::lockForUpdate()->with(['items', 'shift', 'cashBankAccount'])->findOrFail($purchase->id);
 
+            if ($locked->status === 'void') {
+                throw ValidationException::withMessages([
+                    'purchase' => ['Nota yang sudah di-VOID tidak dapat dihapus permanen demi menjaga jejak audit.'],
+                ]);
+            }
+
+            $oldSnapshot = [
+                'purchase_no' => $locked->purchase_no,
+                'expense_type' => $locked->expense_type,
+                'funding_source' => $locked->funding_source,
+                'cash_bank_account_id' => $locked->cash_bank_account_id,
+                'total_amount' => (float) $locked->total_amount,
+                'status' => $locked->status,
+                'items' => $locked->items->map(fn ($i) => [
+                    'raw_material_id' => $i->raw_material_id,
+                    'qty' => (float) $i->qty,
+                    'unit_cost' => (float) $i->unit_cost,
+                ])->values()->all(),
+            ];
+
             if ($locked->status === 'active') {
                 if ($locked->expense_type === 'raw_material_stock') {
                     foreach ($locked->items as $item) {
@@ -591,7 +611,6 @@ class InventoryService
                 ->where('source_id', $locked->id)
                 ->delete();
 
-            $purchaseNo = $locked->purchase_no;
             $purchaseId = $locked->id;
             $locked->items()->delete();
             $locked->delete();
@@ -601,7 +620,7 @@ class InventoryService
                 'delete_purchase',
                 'purchase',
                 $purchaseId,
-                ['purchase_no' => $purchaseNo],
+                $oldSnapshot,
                 null
             );
         });

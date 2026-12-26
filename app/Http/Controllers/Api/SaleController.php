@@ -75,9 +75,9 @@ class SaleController extends Controller
         ]);
     }
 
-    public function store(Request $request, PosTransactionService $pos): JsonResponse
+    private function saleValidationRules(): array
     {
-        $validated = $request->validate([
+        return [
             'client_uuid' => ['nullable', 'string', 'max:64'],
             'invoice_no' => ['nullable', 'string', 'max:64'],
             'order_type' => ['required', 'in:dine_in,takeaway'],
@@ -91,19 +91,23 @@ class SaleController extends Controller
             'payment_method_id' => ['required', 'integer', 'exists:payment_methods,id'],
             'promo_id' => ['nullable', 'integer'],
             'promo_code' => ['nullable', 'string', 'max:64'],
-            'paid_amount' => ['nullable', 'numeric', 'min:0'],
-            'tax_amount' => ['nullable', 'numeric', 'min:0'],
-            'synced_from_offline' => ['nullable', 'boolean'],
+            'paid_amount' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'created_at' => ['nullable', 'date'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
-            'items.*.qty' => ['required', 'integer', 'min:1'],
+            'items.*.qty' => ['required', 'integer', 'min:1', 'max:1000'],
             'items.*.temperature' => ['nullable', 'string', 'max:20'],
             'items.*.sugar' => ['nullable', 'string', 'max:30'],
-            'items.*.addon_ids' => ['nullable', 'array'],
+            'items.*.addon_ids' => ['nullable', 'array', 'max:50'],
             'items.*.addon_ids.*' => ['integer'],
             'items.*.note' => ['nullable', 'string', 'max:200'],
-        ]);
+        ];
+    }
+
+    public function store(Request $request, PosTransactionService $pos): JsonResponse
+    {
+        $validated = $request->validate($this->saleValidationRules());
+        $validated['synced_from_offline'] = false;
 
         $sale = $pos->createSale($request->user(), $validated);
         $warnings = $sale->getAttribute('stock_warnings') ?? [];
@@ -118,11 +122,19 @@ class SaleController extends Controller
     public function syncBatch(Request $request, PosTransactionService $pos, InventoryService $inventory): JsonResponse
     {
         $validated = $request->validate([
-            'queue' => ['required', 'array', 'min:1'],
+            'queue' => ['required', 'array', 'min:1', 'max:100'],
             'queue.*.id' => ['required'],
             'queue.*.action' => ['required', 'in:open_shift,close_shift,create_sale,void_sale,stock_out'],
             'queue.*.payload' => ['required', 'array'],
         ]);
+
+        $actionPermissions = [
+            'open_shift' => 'shift.create',
+            'close_shift' => 'shift.update',
+            'create_sale' => 'pos.create',
+            'void_sale' => 'history.delete',
+            'stock_out' => 'warehouse_stock_out.create',
+        ];
 
         $user = $request->user();
         $canSeeHpp = $user->canSeeHpp();
@@ -133,13 +145,34 @@ class SaleController extends Controller
             $action = $entry['action'];
             $payload = $entry['payload'];
 
+            $requiredPermission = $actionPermissions[$action] ?? null;
+            if (! $requiredPermission || ! $user->hasPermission($requiredPermission)) {
+                $results[] = [
+                    'id' => $queueId,
+                    'status' => 'error',
+                    'code' => 403,
+                    'message' => "403 Forbidden: Anda tidak memiliki izin untuk aksi {$action}.",
+                ];
+                continue;
+            }
+
             try {
                 if ($action === 'open_shift') {
-                    $shift = $pos->openShift($user, $payload);
+                    $clean = \Illuminate\Support\Facades\Validator::make($payload, [
+                        'client_uuid' => ['nullable', 'string', 'max:64'],
+                        'shift_code' => ['nullable', 'string', 'max:10'],
+                        'opening_cash' => ['required', 'numeric', 'min:0', 'max:9999999999'],
+                        'opened_at' => ['nullable', 'date'],
+                        'notes' => ['nullable', 'string', 'max:500'],
+                    ])->validate();
+
+                    $shift = $pos->openShift($user, $clean);
                     $results[] = ['id' => $queueId, 'status' => 'synced', 'shift_id' => $shift->id];
                 } elseif ($action === 'create_sale') {
-                    $payload['synced_from_offline'] = true;
-                    $sale = $pos->createSale($user, $payload);
+                    $clean = \Illuminate\Support\Facades\Validator::make($payload, $this->saleValidationRules())->validate();
+                    $clean['synced_from_offline'] = true;
+
+                    $sale = $pos->createSale($user, $clean);
                     $results[] = [
                         'id' => $queueId,
                         'status' => 'synced',
@@ -147,35 +180,86 @@ class SaleController extends Controller
                         'stock_warnings' => $sale->getAttribute('stock_warnings') ?? [],
                     ];
                 } elseif ($action === 'close_shift') {
-                    $shift = ! empty($payload['shift_id'])
-                        ? Shift::find($payload['shift_id'])
-                        : Shift::where('client_uuid', $payload['shift_client_uuid'] ?? '')->first();
+                    $clean = \Illuminate\Support\Facades\Validator::make($payload, [
+                        'shift_id' => ['nullable', 'integer'],
+                        'shift_client_uuid' => ['nullable', 'string', 'max:64'],
+                        'actual_cash' => ['required', 'numeric', 'min:0', 'max:9999999999'],
+                        'closed_at' => ['nullable', 'date'],
+                        'notes' => ['nullable', 'string', 'max:500'],
+                    ])->validate();
+
+                    $shift = ! empty($clean['shift_id'])
+                        ? Shift::find($clean['shift_id'])
+                        : Shift::where('client_uuid', $clean['shift_client_uuid'] ?? '')->first();
 
                     if (! $shift) {
-                        throw new \RuntimeException('Shift tidak ditemukan saat sinkronisasi tutup shift.');
+                        $results[] = [
+                            'id' => $queueId,
+                            'status' => 'error',
+                            'code' => 404,
+                            'message' => 'Shift tidak ditemukan saat sinkronisasi tutup shift.',
+                        ];
+                        continue;
                     }
 
-                    $closed = $pos->closeShift($shift, $user, $payload);
+                    $closed = $pos->closeShift($shift, $user, $clean);
                     $results[] = ['id' => $queueId, 'status' => 'synced', 'shift_id' => $closed->id];
                 } elseif ($action === 'void_sale') {
-                    $sale = ! empty($payload['sale_id'])
-                        ? Sale::find($payload['sale_id'])
-                        : Sale::where('client_uuid', $payload['sale_client_uuid'] ?? '')->first();
+                    $clean = \Illuminate\Support\Facades\Validator::make($payload, [
+                        'sale_id' => ['nullable', 'integer'],
+                        'sale_client_uuid' => ['nullable', 'string', 'max:64'],
+                        'pin' => ['required', 'string', 'regex:/^\d{4,6}$/'],
+                        'reason' => ['required', 'string', 'min:3', 'max:500'],
+                        'restore_stock' => ['nullable', 'boolean'],
+                    ])->validate();
+
+                    $sale = ! empty($clean['sale_id'])
+                        ? Sale::find($clean['sale_id'])
+                        : Sale::where('client_uuid', $clean['sale_client_uuid'] ?? '')->first();
 
                     if ($sale && $sale->status !== 'void') {
-                        $restoreStock = array_key_exists('restore_stock', $payload) ? (bool) $payload['restore_stock'] : true;
-                        $pos->voidSale($sale, $user, (string) ($payload['pin'] ?? ''), (string) ($payload['reason'] ?? 'Void offline'), $restoreStock);
+                        $restoreStock = array_key_exists('restore_stock', $clean) ? (bool) $clean['restore_stock'] : true;
+                        $pos->voidSale($sale, $user, $clean['pin'], $clean['reason'], $restoreStock);
                     }
                     $results[] = ['id' => $queueId, 'status' => 'synced'];
                 } elseif ($action === 'stock_out') {
-                    $inventory->recordStockOut($user, $payload['items'] ?? [], $payload['notes'] ?? null);
+                    $clean = \Illuminate\Support\Facades\Validator::make($payload, [
+                        'items' => ['required', 'array', 'min:1', 'max:100'],
+                        'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
+                        'items.*.qty' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+                        'notes' => ['nullable', 'string', 'max:500'],
+                    ])->validate();
+
+                    $inventory->recordStockOut($user, $clean['items'], $clean['notes'] ?? null);
                     $results[] = ['id' => $queueId, 'status' => 'synced'];
                 }
-            } catch (\Throwable $e) {
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $firstError = collect($e->errors())->flatten()->first() ?: 'Data sinkronisasi tidak valid.';
                 $results[] = [
                     'id' => $queueId,
                     'status' => 'error',
+                    'code' => 422,
+                    'message' => $firstError,
+                ];
+            } catch (\Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException $e) {
+                $results[] = [
+                    'id' => $queueId,
+                    'status' => 'error',
+                    'code' => 429,
                     'message' => $e->getMessage(),
+                ];
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('Sync outbox item failed', [
+                    'queue_id' => $queueId,
+                    'action' => $action,
+                    'user_id' => $user->id,
+                    'exception' => $e->getMessage(),
+                ]);
+                $results[] = [
+                    'id' => $queueId,
+                    'status' => 'error',
+                    'code' => 500,
+                    'message' => 'Gagal memproses item sinkronisasi.',
                 ];
             }
         }

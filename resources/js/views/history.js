@@ -368,41 +368,29 @@ function openVoidSaleModal(sale, onDone) {
     const restoreStock = Boolean(f.restore_stock?.checked);
 
     await withSubmitGuard(f, async () => {
-      if (store.isOnline && sale.id) {
-        try {
-          const resp = await apiFetch(`/api/sales/${sale.id}/void`, {
-            method: 'POST',
-            body: JSON.stringify({ pin, reason, restore_stock: restoreStock }),
-          });
-          await syncActiveShiftState();
-          showToast(resp.message || `Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
-          closeModal();
-          onDone();
-          return;
-        } catch (err) {
-          if (!err.isNetwork) {
-            showToast(err.message, 'error');
-            return;
-          }
-          store.isOnline = false;
-        }
+      if (!store.isOnline || !sale.id) {
+        showToast('Void transaksi memerlukan koneksi internet agar PIN Otorisasi diverifikasi langsung di server.', 'error');
+        return;
       }
 
-      await enqueueOfflineAction('void_sale', {
-        sale_id: sale.id || null,
-        sale_client_uuid: sale.client_uuid,
-        pin,
-        reason,
-        restore_stock: restoreStock,
-      });
-      sale.status = 'void';
-      sale.void_reason = reason;
-      sale.voided_at = new Date().toISOString();
-      await idbSet('recent_sales', store.recentSales);
-      updateTopbarStatus();
-      closeModal();
-      showToast(`Void ${sale.invoice_no} masuk antrean offline (akan diverifikasi saat sync).`, 'warning');
-      onDone();
+      try {
+        const resp = await apiFetch(`/api/sales/${sale.id}/void`, {
+          method: 'POST',
+          body: JSON.stringify({ pin, reason, restore_stock: restoreStock }),
+        });
+        await syncActiveShiftState();
+        showToast(resp.message || `Transaksi ${sale.invoice_no} berhasil di-VOID.`, 'success');
+        closeModal();
+        onDone();
+      } catch (err) {
+        if (err.isNetwork) {
+          store.isOnline = false;
+          updateTopbarStatus();
+          showToast('Koneksi terputus. Void transaksi memerlukan koneksi online agar PIN tidak tersimpan di perangkat.', 'error');
+          return;
+        }
+        showToast(err.message || 'Gagal melakukan Void transaksi.', 'error');
+      }
     }, { loadingText: 'Memproses...' });
   });
 }

@@ -129,17 +129,29 @@ class ShiftController extends Controller
         $validated = $request->validate([
             'client_uuid' => ['required', 'string', 'max:64'],
             'shift_code' => ['nullable', 'string', 'max:10'],
-            'opening_cash' => ['required', 'numeric', 'min:0'],
+            'opening_cash' => ['required', 'numeric', 'min:0', 'max:9999999999'],
             'opened_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
-            'actual_cash' => ['nullable', 'numeric', 'min:0'],
+            'actual_cash' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'closed_at' => ['nullable', 'date'],
             'status' => ['nullable', 'in:open,closed'],
         ]);
 
-        $shift = $pos->openShift($request->user(), $validated);
-        if (($validated['status'] ?? 'open') === 'closed' && isset($validated['actual_cash'])) {
-            $shift = $pos->closeShift($shift, $request->user(), $validated);
+        $user = $request->user();
+        $existingShift = Shift::where('client_uuid', $validated['client_uuid'])->first();
+
+        if (! $existingShift && ! $user->hasPermission('shift.create')) {
+            return response()->json(['message' => '403 Forbidden: Anda tidak memiliki izin membuka shift.'], 403);
+        }
+
+        $wantsClose = ($validated['status'] ?? 'open') === 'closed' && isset($validated['actual_cash']);
+        if ($wantsClose && ! $user->hasPermission('shift.update')) {
+            return response()->json(['message' => '403 Forbidden: Anda tidak memiliki izin menutup shift.'], 403);
+        }
+
+        $shift = $existingShift ?? $pos->openShift($user, $validated);
+        if ($wantsClose) {
+            $shift = $pos->closeShift($shift, $user, $validated);
         }
 
         return response()->json([

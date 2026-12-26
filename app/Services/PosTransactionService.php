@@ -432,9 +432,10 @@ class PosTransactionService
                     && (! $promo->valid_until || $today <= $promo->valid_until->toDateString());
                 if ($promo->is_active && $dateOk && $subtotal >= (float) $promo->min_purchase) {
                     if ($promo->discount_type === 'percentage') {
-                        $discountAmount = round($subtotal * ((float) $promo->discount_value / 100), 2);
+                        $pct = max(0.0, min(100.0, (float) $promo->discount_value));
+                        $discountAmount = round(min($subtotal, $subtotal * ($pct / 100)), 2);
                     } else {
-                        $discountAmount = round(min($subtotal, (float) $promo->discount_value), 2);
+                        $discountAmount = round(min($subtotal, max(0.0, (float) $promo->discount_value)), 2);
                     }
                 } elseif (empty($data['synced_from_offline'])) {
                     throw ValidationException::withMessages([
@@ -446,13 +447,11 @@ class PosTransactionService
             $netBeforeTax = max(0.0, round($subtotal - $discountAmount, 2));
 
             $pb1Enabled = Setting::getValue('pb1_enabled', '0') === '1';
-            $pb1Rate = (float) Setting::getValue('pb1_rate', '10');
-            $taxAmount = isset($data['tax_amount']) && ! empty($data['synced_from_offline'])
-                ? round((float) $data['tax_amount'], 2)
-                : ($pb1Enabled ? round($netBeforeTax * ($pb1Rate / 100), 2) : 0.0);
+            $pb1Rate = max(0.0, min(50.0, (float) Setting::getValue('pb1_rate', '10')));
+            $taxAmount = $pb1Enabled ? round($netBeforeTax * ($pb1Rate / 100), 2) : 0.0;
 
-            $grandTotal = round($netBeforeTax + $taxAmount, 2);
-            $paidAmount = isset($data['paid_amount']) ? round((float) $data['paid_amount'], 2) : $grandTotal;
+            $grandTotal = max(0.0, round($netBeforeTax + $taxAmount, 2));
+            $paidAmount = isset($data['paid_amount']) ? max(0.0, round((float) $data['paid_amount'], 2)) : $grandTotal;
             if ($paymentMethod->cash_flow_type === 'cash_drawer' && $paidAmount < $grandTotal && empty($data['synced_from_offline'])) {
                 throw ValidationException::withMessages([
                     'paid_amount' => ['Uang diterima kurang dari total pembayaran.'],

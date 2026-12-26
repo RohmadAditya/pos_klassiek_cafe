@@ -82,21 +82,67 @@ class SettingController extends Controller
         return response()->json(['users' => $users]);
     }
 
+    private function roleRank(string $role): int
+    {
+        return match ($role) {
+            User::ROLE_KASIR => 1,
+            User::ROLE_SPV => 2,
+            User::ROLE_OWNER => 3,
+            User::ROLE_SUPERADMIN => 4,
+            default => 0,
+        };
+    }
+
+    private function allowedSubordinateRolesFor(User $actor): array
+    {
+        if ($actor->role === User::ROLE_SUPERADMIN) {
+            return [User::ROLE_SUPERADMIN, User::ROLE_OWNER, User::ROLE_SPV, User::ROLE_KASIR];
+        }
+
+        $actorRank = $this->roleRank($actor->role);
+
+        return array_values(array_filter(
+            [User::ROLE_OWNER, User::ROLE_SPV, User::ROLE_KASIR],
+            fn (string $role) => $this->roleRank($role) < $actorRank
+        ));
+    }
+
     public function usersStore(Request $request): JsonResponse
     {
         $actor = $request->user();
-        $allowedRoles = $actor->role === User::ROLE_SUPERADMIN
-            ? 'superadmin,owner,spv,kasir'
-            : 'spv,kasir';
+        $allowedRolesList = $this->allowedSubordinateRolesFor($actor);
+
+        if (empty($allowedRolesList)) {
+            return response()->json([
+                'message' => 'Peran Anda tidak diizinkan membuat akun pengguna baru.',
+            ], 403);
+        }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
-            'role' => ['required', 'in:' . $allowedRoles],
+            'role' => ['required', 'in:' . implode(',', $allowedRolesList)],
             'void_pin' => ['nullable', 'regex:/^\d{4,6}$/'],
             'is_active' => ['boolean'],
         ]);
+
+        if ($actor->role !== User::ROLE_SUPERADMIN) {
+            $presetPermissions = PermissionRegistry::defaultPermissionsForRole($validated['role']);
+            $disallowed = array_values(array_diff($presetPermissions, $actor->effectivePermissions()));
+            if (! empty($disallowed)) {
+                return response()->json([
+                    'message' => 'Anda tidak dapat membuat akun dengan peran yang memiliki hak akses di atas wewenang Anda.',
+                    'disallowed_permissions' => $disallowed,
+                ], 403);
+            }
+
+            if (! empty($validated['void_pin']) && ! $actor->hasPermission('special.authorize_void')) {
+                return response()->json([
+                    'message' => 'Anda tidak memiliki wewenang untuk menetapkan PIN Void.',
+                ], 403);
+            }
+        }
 
         $user = User::create([
             'name' => $validated['name'],
@@ -122,21 +168,38 @@ class SettingController extends Controller
     public function usersUpdate(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
-        if ($actor->role !== User::ROLE_SUPERADMIN && in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER], true) && $actor->id !== $user->id) {
-            return response()->json(['message' => 'Owner tidak dapat mengubah akun Superadmin atau Owner lain.'], 403);
+        $isSelf = $actor->id === $user->id;
+
+        if ($actor->role !== User::ROLE_SUPERADMIN && ! $isSelf && $this->roleRank($user->role) >= $this->roleRank($actor->role)) {
+            return response()->json(['message' => 'Anda tidak dapat mengubah akun dengan level peran setara atau lebih tinggi.'], 403);
         }
 
-        $allowedRoles = $actor->role === User::ROLE_SUPERADMIN
-            ? 'superadmin,owner,spv,kasir'
-            : ($actor->id === $user->id ? 'owner' : 'spv,kasir');
+        $allowedRolesList = $actor->role === User::ROLE_SUPERADMIN
+            ? [User::ROLE_SUPERADMIN, User::ROLE_OWNER, User::ROLE_SPV, User::ROLE_KASIR]
+            : ($isSelf ? [$user->role] : $this->allowedSubordinateRolesFor($actor));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email,' . $user->id],
             'password' => ['nullable', 'string', 'min:6'],
-            'role' => ['required', 'in:' . $allowedRoles],
+            'role' => ['required', 'in:' . implode(',', $allowedRolesList)],
             'is_active' => ['boolean'],
         ]);
+
+        if ($isSelf && $request->has('is_active') && ! $request->boolean('is_active')) {
+            return response()->json(['message' => 'Tidak dapat menonaktifkan akun yang sedang digunakan.'], 422);
+        }
+
+        if ($actor->role !== User::ROLE_SUPERADMIN && ! $isSelf && ! $user->hasCustomPermissions()) {
+            $presetPermissions = PermissionRegistry::defaultPermissionsForRole($validated['role']);
+            $disallowed = array_values(array_diff($presetPermissions, $actor->effectivePermissions()));
+            if (! empty($disallowed)) {
+                return response()->json([
+                    'message' => 'Anda tidak dapat menetapkan peran yang memiliki hak akses di atas wewenang Anda.',
+                    'disallowed_permissions' => $disallowed,
+                ], 403);
+            }
+        }
 
         $old = ['name' => $user->name, 'role' => $user->role, 'is_active' => $user->is_active];
         $user->name = $validated['name'];
@@ -170,9 +233,9 @@ class SettingController extends Controller
             ], 422);
         }
 
-        if ($actor->role !== User::ROLE_SUPERADMIN && in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER], true)) {
+        if ($actor->role !== User::ROLE_SUPERADMIN && $this->roleRank($user->role) >= $this->roleRank($actor->role)) {
             return response()->json([
-                'message' => 'Anda tidak diizinkan mengubah hak akses akun Superadmin atau Owner lain.',
+                'message' => 'Anda tidak diizinkan mengubah hak akses akun dengan level peran setara atau lebih tinggi.',
             ], 403);
         }
 
@@ -224,8 +287,8 @@ class SettingController extends Controller
             return response()->json(['message' => 'Tidak dapat menghapus akun yang sedang digunakan.'], 422);
         }
 
-        if ($actor->role !== User::ROLE_SUPERADMIN && in_array($user->role, [User::ROLE_SUPERADMIN, User::ROLE_OWNER], true)) {
-            return response()->json(['message' => 'Owner tidak dapat menghapus akun Superadmin atau Owner lain.'], 403);
+        if ($actor->role !== User::ROLE_SUPERADMIN && $this->roleRank($user->role) >= $this->roleRank($actor->role)) {
+            return response()->json(['message' => 'Anda tidak dapat menghapus akun dengan level peran setara atau lebih tinggi.'], 403);
         }
 
         $hasHistory = Shift::where('user_id', $user->id)->exists()
@@ -254,12 +317,24 @@ class SettingController extends Controller
     public function updateVoidPin(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
-        if (! $user->hasPermission('special.authorize_void')) {
-            return response()->json(['message' => 'Pengguna ini tidak memiliki akses Otorisasi Void. Aktifkan melalui tombol Akses terlebih dahulu.'], 422);
+        $isSelf = $actor->id === $user->id;
+
+        if ($actor->role !== User::ROLE_SUPERADMIN) {
+            if (! $isSelf && $this->roleRank($user->role) >= $this->roleRank($actor->role)) {
+                return response()->json([
+                    'message' => 'Tidak diizinkan mengubah PIN Void akun dengan level peran setara atau lebih tinggi.',
+                ], 403);
+            }
+
+            if (! $actor->hasPermission('special.authorize_void')) {
+                return response()->json([
+                    'message' => 'Anda tidak memiliki wewenang Otorisasi Void untuk mengubah PIN Void.',
+                ], 403);
+            }
         }
 
-        if ($actor->role !== User::ROLE_SUPERADMIN && $user->role === User::ROLE_SUPERADMIN) {
-            return response()->json(['message' => 'Tidak diizinkan mengubah PIN Void Superadmin.'], 403);
+        if (! $user->hasPermission('special.authorize_void')) {
+            return response()->json(['message' => 'Pengguna ini tidak memiliki akses Otorisasi Void. Aktifkan melalui tombol Akses terlebih dahulu.'], 422);
         }
 
         $validated = $request->validate([
@@ -274,6 +349,7 @@ class SettingController extends Controller
         $this->auditLog->record($actor, 'update_void_pin', 'user', $user->id, null, [
             'target_user' => $user->name,
             'role' => $user->role,
+            'ip' => $request->ip(),
         ]);
 
         return response()->json(['message' => "PIN Void untuk {$user->name} berhasil diperbarui."]);

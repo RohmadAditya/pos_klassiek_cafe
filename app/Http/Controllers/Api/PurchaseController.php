@@ -189,16 +189,29 @@ class PurchaseController extends Controller
 
     public function destroy(Request $request, Purchase $purchase, InventoryService $inventory): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->hasRole(\App\Models\User::ROLE_SUPERADMIN, \App\Models\User::ROLE_OWNER)) {
+            return response()->json([
+                'message' => 'Hapus permanen nota hanya diizinkan untuk Superadmin/Owner. Gunakan fitur Void dengan PIN Otorisasi.',
+            ], 403);
+        }
+
         $requiredPerm = $purchase->expense_type === 'raw_material_stock'
             ? 'purchases_stock_in.delete'
             : 'purchases_non_stock.delete';
 
-        if (! $request->user()->hasPermission($requiredPerm)) {
+        if (! $user->hasPermission($requiredPerm)) {
             return response()->json(['message' => 'Anda tidak memiliki akses menghapus nota ini.'], 403);
         }
 
+        if ($purchase->status === 'void') {
+            return response()->json([
+                'message' => 'Nota yang sudah di-VOID tidak dapat dihapus permanen demi menjaga jejak audit.',
+            ], 422);
+        }
+
         $purNo = $purchase->purchase_no;
-        $inventory->deletePurchase($purchase, $request->user());
+        $inventory->deletePurchase($purchase, $user);
 
         return response()->json([
             'message' => "Nota {$purNo} berhasil dihapus.",

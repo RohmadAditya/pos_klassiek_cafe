@@ -42,7 +42,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:history.read,pos.read');
     Route::post('/sales', [SaleController::class, 'store'])->middleware('permission:pos.create');
     Route::post('/sales/{sale}/void', [SaleController::class, 'void'])->middleware(['permission:history.delete', 'throttle:void-pin']);
-    Route::post('/sync/outbox', [SaleController::class, 'syncBatch'])->middleware('permission:pos.create,history.delete');
+    Route::post('/sync/outbox', [SaleController::class, 'syncBatch'])
+        ->middleware('permission:pos.create,history.delete,shift.create,shift.update,warehouse_stock_out.create');
 
     // Warehouse overview & Stock Out
     Route::get('/warehouse/overview', [WarehouseController::class, 'overview'])

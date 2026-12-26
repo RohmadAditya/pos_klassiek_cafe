@@ -1,5 +1,6 @@
 import { apiFetch, getAuthToken, invalidateApiCache, setAuthToken } from './api.js';
 import { buildCustomerReceiptLines } from './pos/printer58mm.js';
+import { clearClientSessionData } from './pwa/idb.js';
 import {
   applyBootstrapPayload,
   configureSyncHooks,
@@ -7,7 +8,7 @@ import {
   processOutboxSync,
   startSyncMonitor,
 } from './pwa/sync.js';
-import { beginViewRender, can, clearPosDraft, destroyAllCharts, refreshIcons, store } from './state.js';
+import { beginViewRender, can, clearPosDraft, destroyAllCharts, refreshIcons, resetClientStore, store } from './state.js';
 import { cleanupContainerUI } from './ui/plugins.js';
 import {
   closeAllDropdowns,
@@ -303,14 +304,18 @@ function showLoginScreen() {
 
 async function logout() {
   closeAllDropdowns();
+  closeModal();
+  closeDrawer();
   try {
     if (store.isOnline) {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     }
   } catch (_) {}
   await setAuthToken(null);
-  clearPosDraft();
-  store.user = null;
+  await clearClientSessionData({ clearOutbox: true });
+  destroyAllCharts();
+  invalidateApiCache();
+  resetClientStore();
   showLoginScreen();
 }
 
@@ -422,18 +427,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  await hydrateFromIndexedDb();
   startSyncMonitor(showToast);
 
   const token = await getAuthToken();
-  if (navigator.onLine && token) {
+  if (!token) {
+    await clearClientSessionData({ clearOutbox: false });
+    resetClientStore();
+    showLoginScreen();
+    return;
+  }
+
+  await hydrateFromIndexedDb();
+
+  if (navigator.onLine) {
     try {
       const boot = await apiFetch('/api/bootstrap');
       await applyBootstrapPayload(boot);
     } catch (err) {
       if (err.status === 401) {
         await setAuthToken(null);
-        store.user = null;
+        await clearClientSessionData({ clearOutbox: false });
+        resetClientStore();
       }
     }
   }
