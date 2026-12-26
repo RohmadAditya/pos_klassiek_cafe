@@ -159,15 +159,23 @@ class ShiftController extends Controller
         ]);
     }
 
-    public function update(Request $request, Shift $shift, PosTransactionService $pos): JsonResponse
+    public function update(Request $request, Shift $shift, PosTransactionService $pos, \App\Services\AuditLogService $auditLog): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->hasRole(\App\Models\User::ROLE_SUPERADMIN, \App\Models\User::ROLE_OWNER, \App\Models\User::ROLE_SPV) && $shift->user_id !== $user->id) {
+            return response()->json(['message' => '403 Forbidden: Anda hanya dapat mengubah catatan shift milik Anda sendiri.'], 403);
+        }
+
         $validated = $request->validate([
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $oldNotes = $shift->notes;
         $shift->update([
             'notes' => $validated['notes'] ?? null,
         ]);
+
+        $auditLog->record($user, 'update_shift_notes', 'shift', $shift->id, ['notes' => $oldNotes], ['notes' => $shift->notes]);
 
         return response()->json([
             'message' => "Catatan Shift {$shift->shift_code} diperbarui.",
@@ -196,13 +204,18 @@ class ShiftController extends Controller
 
     public function adjustCash(Request $request, Shift $shift, PosTransactionService $pos): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->hasRole(\App\Models\User::ROLE_SUPERADMIN, \App\Models\User::ROLE_OWNER, \App\Models\User::ROLE_SPV) && $shift->user_id !== $user->id) {
+            return response()->json(['message' => '403 Forbidden: Anda hanya dapat menyesuaikan kas pada shift milik Anda sendiri.'], 403);
+        }
+
         $validated = $request->validate([
             'type' => ['required', 'in:top_up,drop'],
-            'amount' => ['required', 'numeric', 'gt:0'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999'],
             'note' => ['required', 'string', 'min:2', 'max:300'],
         ]);
 
-        $result = $pos->adjustShiftCash($shift, $request->user(), $validated);
+        $result = $pos->adjustShiftCash($shift, $user, $validated);
         $label = $validated['type'] === 'top_up' ? 'Tambah modal laci' : 'Setor kas ke Owner';
 
         return response()->json([

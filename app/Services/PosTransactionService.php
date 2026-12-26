@@ -45,7 +45,7 @@ class PosTransactionService
                 return $existing->load('user');
             }
 
-            $alreadyOpen = Shift::where('status', 'open')->first();
+            $alreadyOpen = Shift::where('status', 'open')->lockForUpdate()->first();
             if ($alreadyOpen) {
                 throw ValidationException::withMessages([
                     'shift' => ["Masih ada shift aktif ({$alreadyOpen->shift_code} - {$alreadyOpen->user?->name}). Tutup shift aktif terlebih dahulu."],
@@ -277,6 +277,12 @@ class PosTransactionService
             if (! $shift) {
                 throw ValidationException::withMessages([
                     'shift' => ['Buka shift terlebih dahulu sebelum melakukan transaksi kasir.'],
+                ]);
+            }
+
+            if ($shift->status !== 'open' && empty($data['synced_from_offline'])) {
+                throw ValidationException::withMessages([
+                    'shift' => ['Shift yang dipilih sudah ditutup. Buka shift baru terlebih dahulu.'],
                 ]);
             }
 
@@ -582,13 +588,26 @@ class PosTransactionService
                 throw ValidationException::withMessages(['sale' => ['Transaksi sudah berstatus VOID.']]);
             }
 
+            $lockedShift = $lockedSale->shift_id ? Shift::lockForUpdate()->find($lockedSale->shift_id) : null;
+
+            if (
+                $lockedSale->paymentMethod->cash_flow_type === 'cash_drawer'
+                && $lockedShift
+                && $lockedShift->status === 'closed'
+                && ! $authorizer->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)
+            ) {
+                throw ValidationException::withMessages([
+                    'sale' => ['Void transaksi tunai dari shift yang sudah tutup hanya dapat diotorisasi oleh Owner atau Superadmin.'],
+                ]);
+            }
+
             $targetAccount = CashBankAccount::lockForUpdate()->findOrFail($lockedSale->paymentMethod->cash_bank_account_id);
             $targetAccount->current_balance = round((float) $targetAccount->current_balance - (float) $lockedSale->grand_total, 2);
             $targetAccount->save();
 
-            if ($lockedSale->paymentMethod->cash_flow_type === 'cash_drawer' && $lockedSale->shift && $lockedSale->shift->status === 'open') {
-                $lockedSale->shift->expected_cash = round((float) $lockedSale->shift->expected_cash - (float) $lockedSale->grand_total, 2);
-                $lockedSale->shift->save();
+            if ($lockedSale->paymentMethod->cash_flow_type === 'cash_drawer' && $lockedShift && $lockedShift->status === 'open') {
+                $lockedShift->expected_cash = round((float) $lockedShift->expected_cash - (float) $lockedSale->grand_total, 2);
+                $lockedShift->save();
             }
 
             $totalHpp = (float) $lockedSale->items->sum(fn (SaleItem $i) => $i->qty * $i->unit_hpp_price);

@@ -439,9 +439,19 @@ class SettingController extends Controller
         ]);
     }
 
-    public function backup(BackupService $backups): JsonResponse
+    public function backup(Request $request, BackupService $backups): JsonResponse
     {
-        return response()->json($backups->export());
+        $payload = $backups->export();
+
+        $this->auditLog->record($request->user(), 'system_backup_export', 'system', null, null, [
+            'exported_at' => $payload['exported_at'] ?? null,
+            'ip' => $request->ip(),
+        ]);
+
+        return response()->json($payload, 200, [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function savedBackups(BackupService $backups): JsonResponse
@@ -469,10 +479,10 @@ class SettingController extends Controller
         ], 201);
     }
 
-    public function downloadSavedBackup(string $filename): StreamedResponse|JsonResponse
+    public function downloadSavedBackup(Request $request, string $filename): StreamedResponse|JsonResponse
     {
         $safe = basename($filename);
-        if ($safe !== $filename || ! str_ends_with($safe, '.json')) {
+        if ($safe !== $filename || ! preg_match('/^[A-Za-z0-9._-]+\.json$/', $safe)) {
             return response()->json(['message' => 'Nama file backup tidak valid.'], 422);
         }
 
@@ -482,8 +492,15 @@ class SettingController extends Controller
             return response()->json(['message' => 'File backup tidak ditemukan.'], 404);
         }
 
+        $this->auditLog->record($request->user(), 'system_backup_download', 'system', null, null, [
+            'filename' => $safe,
+            'ip' => $request->ip(),
+        ]);
+
         return $storage->download($path, $safe, [
             'Content-Type' => 'application/json; charset=UTF-8',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -507,13 +524,18 @@ class SettingController extends Controller
             $payload = $request->all();
         }
 
-        $actorId = $request->user()?->id;
-        $counts = $backups->restore($payload);
+        $actor = $request->user();
+        $actorId = $actor?->id;
+        $currentToken = $actor?->currentAccessToken();
+        $preserveTokenId = $currentToken && property_exists($currentToken, 'id') ? (int) $currentToken->id : null;
+
+        $counts = $backups->restore($payload, $preserveTokenId);
 
         $actorAfterRestore = $actorId ? User::find($actorId) : null;
         $this->auditLog->record($actorAfterRestore, 'system_restore', 'system', null, null, [
             'exported_at' => $payload['exported_at'] ?? null,
             'restored_counts' => $counts,
+            'ip' => $request->ip(),
         ]);
 
         return response()->json([
@@ -525,6 +547,25 @@ class SettingController extends Controller
 
     public function resetSystem(Request $request): JsonResponse
     {
+        if (app()->environment('production') && ! filter_var(env('ALLOW_SYSTEM_RESET', false), FILTER_VALIDATE_BOOLEAN)) {
+            return response()->json([
+                'message' => 'Reset sistem dinonaktifkan di lingkungan produksi demi keamanan data.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+        ], [
+            'current_password.required' => 'Konfirmasi kata sandi Superadmin wajib diisi sebelum mereset sistem.',
+        ]);
+
+        $actor = $request->user();
+        if (! $actor || ! Hash::check($validated['current_password'], $actor->password)) {
+            return response()->json([
+                'message' => 'Kata sandi konfirmasi tidak cocok. Reset sistem dibatalkan.',
+            ], 422);
+        }
+
         DB::transaction(function () {
             LedgerEntry::query()->delete();
             WarehouseMovement::query()->delete();
@@ -538,12 +579,13 @@ class SettingController extends Controller
             CashBankTransaction::query()->delete();
         });
 
-        app(DefaultDataSeeder::class)->run();
+        app(DefaultDataSeeder::class)->run(false);
 
-        $this->auditLog->record($request->user(), 'system_reset', 'system', null, null, [
-            'message' => 'Reset data operasional ke kondisi awal seeder',
+        $this->auditLog->record($actor, 'system_reset', 'system', null, null, [
+            'message' => 'Reset data operasional ke kondisi awal seeder (kredensial pengguna dipertahankan)',
+            'ip' => $request->ip(),
         ]);
 
-        return response()->json(['message' => 'Data sistem berhasil di-reset ke kondisi default.']);
+        return response()->json(['message' => 'Data sistem berhasil di-reset ke kondisi default (akun & kata sandi tetap dipertahankan).']);
     }
 }

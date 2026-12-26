@@ -8,6 +8,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -18,12 +19,74 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportExportService
 {
+    public const ALLOWED_TYPES = [
+        'profit-loss',
+        'general-ledger',
+        'cogs',
+        'cash-flow',
+        'sales-void',
+        'warehouse',
+    ];
+
+    public const HPP_RESTRICTED_TYPES = [
+        'profit-loss',
+        'general-ledger',
+        'cogs',
+    ];
+
+    public const DOWNLOAD_SECURITY_HEADERS = [
+        'Cache-Control' => 'no-store, no-cache, must-revalidate, private, max-age=0',
+        'Pragma' => 'no-cache',
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+
+    public function assertAuthorizedAndValid(string $type, ?User $user): void
+    {
+        if (! in_array($type, self::ALLOWED_TYPES, true)) {
+            abort(404, 'Tipe laporan tidak dikenal.');
+        }
+
+        if (in_array($type, self::HPP_RESTRICTED_TYPES, true) && ! ($user instanceof User && $user->canSeeHpp())) {
+            abort(403, '403 Forbidden: Laporan keuangan sensitif memerlukan izin special.see_hpp.');
+        }
+    }
+
+    /**
+     * Neutralize CSV/Excel formula injection payloads (CWE-1236).
+     */
+    public function sanitizeSpreadsheetValue(mixed $value): mixed
+    {
+        if (is_int($value) || is_float($value) || is_null($value)) {
+            return $value;
+        }
+
+        $str = (string) $value;
+        if ($str === '') {
+            return $str;
+        }
+
+        $trimmedLeft = ltrim($str, " \t\r\n\0\x0B");
+        $firstChar = $str[0];
+        $trimmedFirst = $trimmedLeft !== '' ? $trimmedLeft[0] : '';
+
+        if (
+            in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)
+            || in_array($trimmedFirst, ['=', '+', '-', '@'], true)
+        ) {
+            return "'" . $str;
+        }
+
+        return $str;
+    }
+
     /**
      * Build a structured, format-agnostic dataset for CSV, Excel (.xlsx), and PDF exports.
      */
     public function buildDataset(string $type, Request $request, ReportService $reports): array
     {
         $user = $request->user();
+        $this->assertAuthorizedAndValid($type, $user instanceof User ? $user : null);
+
         $canSeeHpp = $user instanceof User ? $user->canSeeHpp() : false;
         $start = $request->query('start_date');
         $end = $request->query('end_date');
@@ -341,12 +404,24 @@ class ReportExportService
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle(mb_substr($dataset['type'], 0, 28));
 
+        $writeCell = function ($targetSheet, string $cell, mixed $val): void {
+            if (is_int($val) || is_float($val)) {
+                $targetSheet->setCellValueExplicit($cell, $val, DataType::TYPE_NUMERIC);
+            } else {
+                $targetSheet->setCellValueExplicit(
+                    $cell,
+                    (string) $this->sanitizeSpreadsheetValue($val),
+                    DataType::TYPE_STRING
+                );
+            }
+        };
+
         $colCount = max(1, count($dataset['headers']));
         $lastCol = Coordinate::stringFromColumnIndex($colCount);
 
         // Brand title banner
         $sheet->mergeCells("A1:{$lastCol}1");
-        $sheet->setCellValue('A1', strtoupper($dataset['cafe_name']) . ' — ' . $dataset['title']);
+        $writeCell($sheet, 'A1', strtoupper($dataset['cafe_name']) . ' — ' . $dataset['title']);
         $sheet->getStyle("A1:{$lastCol}1")->applyFromArray([
             'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FAF6F0']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '3E2415']],
@@ -356,7 +431,7 @@ class ReportExportService
 
         // Period & generated metadata
         $sheet->mergeCells("A2:{$lastCol}2");
-        $sheet->setCellValue('A2', "Periode: {$dataset['period']}   |   Dicetak oleh: {$dataset['generated_by']}   |   Waktu: {$dataset['generated_at']}");
+        $writeCell($sheet, 'A2', "Periode: {$dataset['period']}   |   Dicetak oleh: {$dataset['generated_by']}   |   Waktu: {$dataset['generated_at']}");
         $sheet->getStyle("A2:{$lastCol}2")->applyFromArray([
             'font' => ['size' => 9.5, 'color' => ['rgb' => '6E5849']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FAF6F0']],
@@ -368,7 +443,7 @@ class ReportExportService
         $headerRow = 4;
         foreach ($dataset['headers'] as $idx => $label) {
             $col = Coordinate::stringFromColumnIndex($idx + 1);
-            $sheet->setCellValue("{$col}{$headerRow}", $label);
+            $writeCell($sheet, "{$col}{$headerRow}", $label);
         }
         $sheet->getStyle("A{$headerRow}:{$lastCol}{$headerRow}")->applyFromArray([
             'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '3E2415']],
@@ -388,7 +463,7 @@ class ReportExportService
             foreach ($values as $colIdx => $val) {
                 $col = Coordinate::stringFromColumnIndex($colIdx + 1);
                 $cell = "{$col}{$rowNum}";
-                $sheet->setCellValue($cell, $val);
+                $writeCell($sheet, $cell, $val);
 
                 if (isset($currencySet[$colIdx]) && is_numeric($val)) {
                     $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0;(#,##0);"-"');
@@ -433,7 +508,7 @@ class ReportExportService
             $secColCount = max(1, count($section['headers']));
             $secLastCol = Coordinate::stringFromColumnIndex($secColCount);
             $sheet->mergeCells("A{$rowNum}:{$secLastCol}{$rowNum}");
-            $sheet->setCellValue("A{$rowNum}", $section['title']);
+            $writeCell($sheet, "A{$rowNum}", $section['title']);
             $sheet->getStyle("A{$rowNum}:{$secLastCol}{$rowNum}")->applyFromArray([
                 'font' => ['bold' => true, 'size' => 11, 'color' => ['rgb' => '3E2415']],
                 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E5DACB']],
@@ -443,7 +518,7 @@ class ReportExportService
 
             foreach ($section['headers'] as $idx => $label) {
                 $col = Coordinate::stringFromColumnIndex($idx + 1);
-                $sheet->setCellValue("{$col}{$rowNum}", $label);
+                $writeCell($sheet, "{$col}{$rowNum}", $label);
             }
             $sheet->getStyle("A{$rowNum}:{$secLastCol}{$rowNum}")->applyFromArray([
                 'font' => ['bold' => true, 'size' => 9.5, 'color' => ['rgb' => '3E2415']],
@@ -457,7 +532,7 @@ class ReportExportService
                 foreach ($values as $colIdx => $val) {
                     $col = Coordinate::stringFromColumnIndex($colIdx + 1);
                     $cell = "{$col}{$rowNum}";
-                    $sheet->setCellValue($cell, $val);
+                    $writeCell($sheet, $cell, $val);
                     if (isset($secCurrencySet[$colIdx]) && is_numeric($val)) {
                         $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0;(#,##0);"-"');
                         $sheet->getStyle($cell)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
@@ -490,10 +565,12 @@ class ReportExportService
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = new Xlsx($spreadsheet);
+            $writer->setPreCalculateFormulas(false);
             $writer->save('php://output');
-        }, $filename, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        ]);
+        }, $filename, array_merge(
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+            self::DOWNLOAD_SECURITY_HEADERS
+        ));
     }
 
     /**
@@ -504,6 +581,6 @@ class ReportExportService
         $pdf = Pdf::loadView('reports.export-pdf', ['dataset' => $dataset])
             ->setPaper('a4', $dataset['orientation'] === 'portrait' ? 'portrait' : 'landscape');
 
-        return $pdf->download($filename);
+        return $pdf->download($filename)->withHeaders(self::DOWNLOAD_SECURITY_HEADERS);
     }
 }

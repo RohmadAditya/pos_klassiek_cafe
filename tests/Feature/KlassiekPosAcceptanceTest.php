@@ -281,6 +281,7 @@ class KlassiekPosAcceptanceTest extends TestCase
             ],
         ])->assertCreated()->json('opname');
 
+        Sanctum::actingAs($this->owner);
         $this->postJson("/api/warehouse/opnames/{$opname['id']}/approve")->assertOk();
 
         $this->susuUht->refresh();
@@ -471,8 +472,8 @@ class KlassiekPosAcceptanceTest extends TestCase
             'amount' => 1500000,
         ]);
 
-        // Background Cash Transfer API still works (e.g. moving 1,500,000 from central_cash to Bank BCA)
-        Sanctum::actingAs($this->spv);
+        // Background Cash Transfer API still works (Owner moves 1,500,000 from central_cash to Bank BCA)
+        Sanctum::actingAs($this->owner);
         $this->postJson('/api/cash-bank/transfer', [
             'from_account_id' => $centralAccount->id,
             'to_account_id' => $this->bankAccount->id,
@@ -629,7 +630,7 @@ class KlassiekPosAcceptanceTest extends TestCase
             'name' => 'Bank Mandiri Test',
             'account_type' => 'bank_account',
             'account_number' => '123456789',
-            'current_balance' => 1000000,
+            'current_balance' => 0,
         ])->assertCreated()->json('account');
 
         $this->putJson("/api/cash-bank/accounts/{$newAcc['id']}", [

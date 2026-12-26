@@ -39,9 +39,16 @@ class InventoryService
 
             $activeShift = null;
             if ($fundingSource === 'cash_drawer') {
-                $activeShift = ! empty($data['shift_id'])
-                    ? Shift::lockForUpdate()->find($data['shift_id'])
-                    : Shift::lockForUpdate()->where('status', 'open')->latest('opened_at')->first();
+                if (! empty($data['shift_id'])) {
+                    $activeShift = Shift::lockForUpdate()->find($data['shift_id']);
+                    if (! $activeShift || $activeShift->status !== 'open') {
+                        throw ValidationException::withMessages([
+                            'shift_id' => ['Shift yang dipilih sudah ditutup atau tidak ditemukan.'],
+                        ]);
+                    }
+                } else {
+                    $activeShift = Shift::lockForUpdate()->where('status', 'open')->latest('opened_at')->first();
+                }
 
                 $sourceAccount = CashBankAccount::lockForUpdate()
                     ->where('account_type', 'cash_drawer')
@@ -49,10 +56,22 @@ class InventoryService
                     ->firstOrFail();
             } else {
                 $accountId = $data['cash_bank_account_id'] ?? null;
-                $sourceAccount = $accountId
-                    ? CashBankAccount::lockForUpdate()->findOrFail($accountId)
-                    : (CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
-                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail());
+                if ($accountId) {
+                    $sourceAccount = CashBankAccount::lockForUpdate()->findOrFail($accountId);
+                    if (! $sourceAccount->is_active) {
+                        throw ValidationException::withMessages([
+                            'cash_bank_account_id' => ['Rekening kas/bank sumber dana sedang tidak aktif.'],
+                        ]);
+                    }
+                    if ($sourceAccount->account_type === 'cash_drawer') {
+                        throw ValidationException::withMessages([
+                            'cash_bank_account_id' => ['Sumber dana Transfer/Kas Pusat tidak boleh menunjuk akun Laci Kasir.'],
+                        ]);
+                    }
+                } else {
+                    $sourceAccount = CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
+                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail();
+                }
             }
 
             $preparedItems = [];
@@ -353,6 +372,12 @@ class InventoryService
                 return $locked;
             }
 
+            if ($locked->user_id === $approver->id && ! $approver->hasRole(User::ROLE_SUPERADMIN, User::ROLE_OWNER)) {
+                throw ValidationException::withMessages([
+                    'opname' => ['Pembuat draft Stok Opname tidak dapat mengesahkan opname buatannya sendiri (Segregation of Duties).'],
+                ]);
+            }
+
             $totalVarianceValue = 0.0;
 
             foreach ($locked->items as $item) {
@@ -416,6 +441,12 @@ class InventoryService
                 throw ValidationException::withMessages(['purchase' => ['Nota berstatus VOID tidak dapat diubah.']]);
             }
 
+            if ($locked->funding_source === 'cash_drawer' && $locked->shift && $locked->shift->status === 'closed') {
+                throw ValidationException::withMessages([
+                    'purchase' => ['Nota pembelian Kas Laci dari shift yang sudah tutup tidak dapat diubah agar rekonsiliasi shift tidak rusak.'],
+                ]);
+            }
+
             if ($locked->expense_type === 'raw_material_stock') {
                 foreach ($locked->items as $oldItem) {
                     $material = RawMaterial::lockForUpdate()->findOrFail($oldItem->raw_material_id);
@@ -434,8 +465,11 @@ class InventoryService
             $oldAccount->save();
 
             if ($locked->funding_source === 'cash_drawer' && $locked->shift && $locked->shift->status === 'open') {
-                $locked->shift->expected_cash = round((float) $locked->shift->expected_cash + (float) $locked->total_amount, 2);
-                $locked->shift->save();
+                $lockedShift = Shift::lockForUpdate()->find($locked->shift_id);
+                if ($lockedShift && $lockedShift->status === 'open') {
+                    $lockedShift->expected_cash = round((float) $lockedShift->expected_cash + (float) $locked->total_amount, 2);
+                    $lockedShift->save();
+                }
             }
 
             LedgerEntry::where('source_type', 'purchase')
@@ -449,7 +483,7 @@ class InventoryService
             $activeShift = null;
             if ($fundingSource === 'cash_drawer') {
                 $activeShift = ($locked->shift && $locked->shift->status === 'open')
-                    ? $locked->shift
+                    ? Shift::lockForUpdate()->find($locked->shift_id)
                     : Shift::lockForUpdate()->where('status', 'open')->latest('opened_at')->first();
                 $sourceAccount = CashBankAccount::lockForUpdate()
                     ->where('account_type', 'cash_drawer')
@@ -458,10 +492,22 @@ class InventoryService
             } else {
                 $accountId = $data['cash_bank_account_id']
                     ?? ($locked->funding_source === 'central_transfer' ? $locked->cash_bank_account_id : null);
-                $sourceAccount = $accountId
-                    ? CashBankAccount::lockForUpdate()->findOrFail($accountId)
-                    : (CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
-                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail());
+                if ($accountId) {
+                    $sourceAccount = CashBankAccount::lockForUpdate()->findOrFail($accountId);
+                    if (! $sourceAccount->is_active) {
+                        throw ValidationException::withMessages([
+                            'cash_bank_account_id' => ['Rekening kas/bank sumber dana sedang tidak aktif.'],
+                        ]);
+                    }
+                    if ($sourceAccount->account_type === 'cash_drawer') {
+                        throw ValidationException::withMessages([
+                            'cash_bank_account_id' => ['Sumber dana Transfer/Kas Pusat tidak boleh menunjuk akun Laci Kasir.'],
+                        ]);
+                    }
+                } else {
+                    $sourceAccount = CashBankAccount::lockForUpdate()->where('account_type', 'central_cash')->where('is_active', true)->orderBy('id')->first()
+                        ?? CashBankAccount::lockForUpdate()->where('account_type', 'bank_account')->where('is_active', true)->orderBy('id')->firstOrFail();
+                }
             }
 
             $preparedItems = [];

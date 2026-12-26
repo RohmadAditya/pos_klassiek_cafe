@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
 
 class DefaultDataSeeder extends Seeder
 {
-    public function run(): void
+    public function run(bool $seedDefaultUsers = true): void
     {
         $this->call(ChartOfAccountSeeder::class);
 
@@ -44,38 +44,45 @@ class DefaultDataSeeder extends Seeder
             Setting::setValue($key, $val);
         }
 
-        // 2. Seed Users (4 RBAC Roles)
-        $superadmin = User::updateOrCreate(['email' => 'superadmin@klassiek.id'], [
-            'name' => 'Bima Pratama',
-            'password' => Hash::make('password'),
-            'role' => User::ROLE_SUPERADMIN,
-            'void_pin_hash' => Hash::make('112233'),
-            'is_active' => true,
-        ]);
+        // 2. Seed Users (4 RBAC Roles) — never overwrite existing passwords/PINs when called from system reset
+        if ($seedDefaultUsers || User::count() === 0) {
+            $superadmin = User::updateOrCreate(['email' => 'superadmin@klassiek.id'], [
+                'name' => 'Bima Pratama',
+                'password' => Hash::make('password'),
+                'role' => User::ROLE_SUPERADMIN,
+                'void_pin_hash' => Hash::make('112233'),
+                'is_active' => true,
+            ]);
 
-        $owner = User::updateOrCreate(['email' => 'owner@klassiek.id'], [
-            'name' => 'Raden Aditya',
-            'password' => Hash::make('password'),
-            'role' => User::ROLE_OWNER,
-            'void_pin_hash' => Hash::make('223344'),
-            'is_active' => true,
-        ]);
+            $owner = User::updateOrCreate(['email' => 'owner@klassiek.id'], [
+                'name' => 'Raden Aditya',
+                'password' => Hash::make('password'),
+                'role' => User::ROLE_OWNER,
+                'void_pin_hash' => Hash::make('223344'),
+                'is_active' => true,
+            ]);
 
-        $spv = User::updateOrCreate(['email' => 'spv@klassiek.id'], [
-            'name' => 'Sari Kusuma',
-            'password' => Hash::make('password'),
-            'role' => User::ROLE_SPV,
-            'void_pin_hash' => Hash::make('123456'),
-            'is_active' => true,
-        ]);
+            $spv = User::updateOrCreate(['email' => 'spv@klassiek.id'], [
+                'name' => 'Sari Kusuma',
+                'password' => Hash::make('password'),
+                'role' => User::ROLE_SPV,
+                'void_pin_hash' => Hash::make('123456'),
+                'is_active' => true,
+            ]);
 
-        $kasir = User::updateOrCreate(['email' => 'kasir@klassiek.id'], [
-            'name' => 'Dina Lestari',
-            'password' => Hash::make('password'),
-            'role' => User::ROLE_KASIR,
-            'void_pin_hash' => null,
-            'is_active' => true,
-        ]);
+            $kasir = User::updateOrCreate(['email' => 'kasir@klassiek.id'], [
+                'name' => 'Dina Lestari',
+                'password' => Hash::make('password'),
+                'role' => User::ROLE_KASIR,
+                'void_pin_hash' => null,
+                'is_active' => true,
+            ]);
+        } else {
+            $superadmin = User::where('role', User::ROLE_SUPERADMIN)->first() ?? User::firstOrFail();
+            $owner = User::where('role', User::ROLE_OWNER)->first() ?? $superadmin;
+            $spv = User::where('role', User::ROLE_SPV)->first() ?? $owner;
+            $kasir = User::where('role', User::ROLE_KASIR)->first() ?? $spv;
+        }
 
         // 3. Cash & Bank Accounts
         $coa1101 = ChartOfAccount::where('code', '1101')->firstOrFail();

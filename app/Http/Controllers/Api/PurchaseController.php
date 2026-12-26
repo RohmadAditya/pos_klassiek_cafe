@@ -179,7 +179,12 @@ class PurchaseController extends Controller
             return response()->json(['message' => 'Anda tidak memiliki akses mengubah ke tipe nota tersebut.'], 403);
         }
 
-        $updated = $inventory->updatePurchase($purchase, $request->user(), $validated);
+        $user = $request->user();
+        if ($user->role === \App\Models\User::ROLE_KASIR && ! $user->hasPermission('purchases_stock_in.update') && $validated['funding_source'] !== 'cash_drawer') {
+            return response()->json(['message' => 'Kasir hanya dapat menggunakan sumber dana Kas Laci Kasir.'], 403);
+        }
+
+        $updated = $inventory->updatePurchase($purchase, $user, $validated);
 
         return response()->json([
             'message' => "Nota {$updated->purchase_no} berhasil diperbarui.",

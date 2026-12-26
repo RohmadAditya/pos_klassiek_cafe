@@ -484,10 +484,15 @@ class MasterController extends Controller
             'code' => ['required', 'string', 'max:64', 'unique:promos,code'],
             'name' => ['required', 'string', 'max:150'],
             'discount_type' => ['required', 'in:percentage,fixed'],
-            'discount_value' => ['required', 'numeric', 'min:0'],
-            'min_purchase' => ['nullable', 'numeric', 'min:0'],
+            'discount_value' => [
+                'required',
+                'numeric',
+                'min:0',
+                $request->input('discount_type') === 'percentage' ? 'max:100' : 'max:9999999999',
+            ],
+            'min_purchase' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'valid_from' => ['nullable', 'date'],
-            'valid_until' => ['nullable', 'date'],
+            'valid_until' => ['nullable', 'date', 'after_or_equal:valid_from'],
             'is_active' => ['boolean'],
         ]);
 
@@ -511,10 +516,15 @@ class MasterController extends Controller
             'code' => ['required', 'string', 'max:64', 'unique:promos,code,' . $promo->id],
             'name' => ['required', 'string', 'max:150'],
             'discount_type' => ['required', 'in:percentage,fixed'],
-            'discount_value' => ['required', 'numeric', 'min:0'],
-            'min_purchase' => ['nullable', 'numeric', 'min:0'],
+            'discount_value' => [
+                'required',
+                'numeric',
+                'min:0',
+                $request->input('discount_type') === 'percentage' ? 'max:100' : 'max:9999999999',
+            ],
+            'min_purchase' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'valid_from' => ['nullable', 'date'],
-            'valid_until' => ['nullable', 'date'],
+            'valid_until' => ['nullable', 'date', 'after_or_equal:valid_from'],
             'is_active' => ['boolean'],
         ]);
 
@@ -585,6 +595,31 @@ class MasterController extends Controller
         ]);
     }
 
+    private function validatePaymentMethodAccount(int $accountId, string $cashFlowType): CashBankAccount
+    {
+        $account = CashBankAccount::findOrFail($accountId);
+
+        if (! $account->is_active) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'cash_bank_account_id' => ['Akun kas/bank tujuan sedang tidak aktif.'],
+            ]);
+        }
+
+        if ($cashFlowType === 'cash_drawer' && $account->account_type !== 'cash_drawer') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'cash_bank_account_id' => ['Metode bayar tunai (cash_drawer) harus terhubung ke akun Laci Kasir.'],
+            ]);
+        }
+
+        if ($cashFlowType === 'non_cash' && $account->account_type === 'cash_drawer') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'cash_bank_account_id' => ['Metode bayar non-tunai tidak boleh terhubung ke akun Laci Kasir.'],
+            ]);
+        }
+
+        return $account;
+    }
+
     public function paymentMethodsStore(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -595,6 +630,7 @@ class MasterController extends Controller
         ]);
 
         $accountId = $validated['cash_bank_account_id'] ?? $this->resolveDefaultAccountIdForCashFlow($validated['cash_flow_type']);
+        $this->validatePaymentMethodAccount((int) $accountId, $validated['cash_flow_type']);
 
         $pm = PaymentMethod::create([
             'cash_bank_account_id' => $accountId,
@@ -615,7 +651,17 @@ class MasterController extends Controller
             'is_active' => ['boolean'],
         ]);
 
-        $accountId = $validated['cash_bank_account_id'] ?? $this->resolveDefaultAccountIdForCashFlow($validated['cash_flow_type']);
+        $accountId = (int) ($validated['cash_bank_account_id'] ?? $this->resolveDefaultAccountIdForCashFlow($validated['cash_flow_type']));
+        $this->validatePaymentMethodAccount($accountId, $validated['cash_flow_type']);
+
+        $changesAccountingLink = $paymentMethod->cash_flow_type !== $validated['cash_flow_type']
+            || (int) $paymentMethod->cash_bank_account_id !== $accountId;
+
+        if ($changesAccountingLink && \App\Models\Sale::where('payment_method_id', $paymentMethod->id)->exists()) {
+            return response()->json([
+                'message' => 'Tipe arus kas atau rekening tujuan tidak dapat diubah karena metode bayar sudah digunakan pada transaksi penjualan.',
+            ], 422);
+        }
 
         $paymentMethod->update([
             'cash_bank_account_id' => $accountId,

@@ -145,9 +145,10 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/cash-flow', [ReportController::class, 'cashFlow']);
             Route::get('/sales-void', [ReportController::class, 'salesVoid']);
             Route::get('/warehouse', [ReportController::class, 'warehouse']);
-            Route::get('/export/{type}', [ReportController::class, 'exportCsv']);
-            Route::get('/export-excel/{type}', [ReportController::class, 'exportExcel']);
-            Route::get('/export-pdf/{type}', [ReportController::class, 'exportPdf']);
+            $exportTypes = \App\Services\ReportExportService::ALLOWED_TYPES;
+            Route::get('/export/{type}', [ReportController::class, 'exportCsv'])->whereIn('type', $exportTypes);
+            Route::get('/export-excel/{type}', [ReportController::class, 'exportExcel'])->whereIn('type', $exportTypes);
+            Route::get('/export-pdf/{type}', [ReportController::class, 'exportPdf'])->whereIn('type', $exportTypes);
         });
     });
 

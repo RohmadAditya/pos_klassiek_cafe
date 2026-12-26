@@ -85,11 +85,7 @@ class ReportController extends Controller
 
     public function exportExcel(Request $request, string $type, ReportService $reports, ReportExportService $exporter): StreamedResponse|JsonResponse
     {
-        $user = $request->user();
-        $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
-        if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {
-            return response()->json(['message' => '403 Forbidden'], 403);
-        }
+        $exporter->assertAuthorizedAndValid($type, $request->user());
 
         $dataset = $exporter->buildDataset($type, $request, $reports);
         $filename = "klassiek-{$type}-" . now()->format('Ymd-His') . '.xlsx';
@@ -99,11 +95,7 @@ class ReportController extends Controller
 
     public function exportPdf(Request $request, string $type, ReportService $reports, ReportExportService $exporter): Response|JsonResponse
     {
-        $user = $request->user();
-        $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
-        if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {
-            return response()->json(['message' => '403 Forbidden'], 403);
-        }
+        $exporter->assertAuthorizedAndValid($type, $request->user());
 
         $dataset = $exporter->buildDataset($type, $request, $reports);
         $filename = "klassiek-{$type}-" . now()->format('Ymd-His') . '.pdf';
@@ -121,35 +113,39 @@ class ReportController extends Controller
             return $this->exportPdf($request, $type, $reports, $exporter);
         }
 
-        $user = $request->user();
-        $restrictedForSpv = ['profit-loss', 'general-ledger', 'cogs'];
-        if (in_array($type, $restrictedForSpv, true) && ! $user->canSeeHpp()) {
-            return response()->json(['message' => '403 Forbidden'], 403);
-        }
+        $exporter->assertAuthorizedAndValid($type, $request->user());
 
         $dataset = $exporter->buildDataset($type, $request, $reports);
         $filename = "klassiek-{$type}-" . now()->format('Ymd-His') . '.csv';
 
-        return response()->streamDownload(function () use ($dataset) {
+        return response()->streamDownload(function () use ($dataset, $exporter) {
             $out = fopen('php://output', 'w');
             // UTF-8 BOM for proper rendering in Microsoft Excel on Windows
             fwrite($out, "\xEF\xBB\xBF");
 
-            fputcsv($out, $dataset['headers']);
+            $sanitizeRow = static fn (array $row): array => array_map(
+                static fn ($v) => $exporter->sanitizeSpreadsheetValue($v),
+                $row
+            );
+
+            fputcsv($out, $sanitizeRow($dataset['headers']));
             foreach ($dataset['rows'] as $row) {
-                fputcsv($out, $row);
+                fputcsv($out, $sanitizeRow($row));
             }
 
             foreach ($dataset['extra_sections'] ?? [] as $section) {
                 fputcsv($out, []);
-                fputcsv($out, [$section['title']]);
-                fputcsv($out, $section['headers']);
+                fputcsv($out, $sanitizeRow([$section['title']]));
+                fputcsv($out, $sanitizeRow($section['headers']));
                 foreach ($section['rows'] as $row) {
-                    fputcsv($out, $row);
+                    fputcsv($out, $sanitizeRow($row));
                 }
             }
 
             fclose($out);
-        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, $filename, array_merge(
+            ['Content-Type' => 'text/csv; charset=UTF-8'],
+            ReportExportService::DOWNLOAD_SECURITY_HEADERS
+        ));
     }
 }

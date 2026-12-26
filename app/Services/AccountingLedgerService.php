@@ -397,4 +397,121 @@ class AccountingLedgerService
             $lines
         );
     }
+
+    public function recordOpeningBalance(CashBankAccount $account, float $amount): void
+    {
+        $amount = round($amount, 2);
+        if ($amount <= 0) {
+            return;
+        }
+
+        $accountCoa = $account->coa ?? $this->coa($account->account_type === 'central_cash' ? '1102' : '1103');
+        $equityCoa = $this->coa('3101');
+
+        $this->postEntries(
+            'OPEN-' . $account->id . '-' . now()->format('ymd'),
+            'opening_balance',
+            $account->id,
+            now(),
+            [
+                [
+                    'coa' => $accountCoa,
+                    'debit' => $amount,
+                    'description' => "Saldo awal rekening {$account->name}",
+                ],
+                [
+                    'coa' => $equityCoa,
+                    'credit' => $amount,
+                    'description' => "Modal saldo awal {$account->name}",
+                ],
+            ]
+        );
+    }
+
+    public function recordCashTransferReversal(
+        CashBankTransaction $trx,
+        CashBankAccount $from,
+        CashBankAccount $to,
+        float $amount,
+        string $reason = 'Pembalikan mutasi kas'
+    ): void {
+        $amount = round($amount, 2);
+        if ($amount <= 0) {
+            return;
+        }
+
+        $fromCoa = $from->coa ?? $this->coa('1101');
+        $toCoa = $to->coa ?? $this->coa('1103');
+
+        $this->postEntries(
+            $trx->trx_no . '-REV',
+            'cash_transfer_reversal',
+            $trx->id,
+            now(),
+            [
+                [
+                    'coa' => $fromCoa,
+                    'debit' => $amount,
+                    'description' => "{$reason} — pengembalian ke {$from->name}",
+                ],
+                [
+                    'coa' => $toCoa,
+                    'credit' => $amount,
+                    'description' => "{$reason} — pembalikan dari {$to->name}",
+                ],
+            ]
+        );
+    }
+
+    public function recordNonCashierReversal(
+        CashBankTransaction $trx,
+        string $originalType,
+        CashBankAccount $account,
+        ChartOfAccount $contraCoa,
+        float $amount,
+        string $reason = 'Pembalikan transaksi non-kasir'
+    ): void {
+        $amount = round($amount, 2);
+        if ($amount <= 0) {
+            return;
+        }
+
+        $accountCoa = $account->coa ?? $this->coa('1103');
+
+        if ($originalType === 'cash_in') {
+            $lines = [
+                [
+                    'coa' => $contraCoa,
+                    'debit' => $amount,
+                    'description' => "{$reason}: {$contraCoa->name} ({$trx->trx_no})",
+                ],
+                [
+                    'coa' => $accountCoa,
+                    'credit' => $amount,
+                    'description' => "{$reason} dari {$account->name} ({$trx->trx_no})",
+                ],
+            ];
+        } else {
+            $lines = [
+                [
+                    'coa' => $accountCoa,
+                    'debit' => $amount,
+                    'description' => "{$reason} ke {$account->name} ({$trx->trx_no})",
+                ],
+                [
+                    'coa' => $contraCoa,
+                    'credit' => $amount,
+                    'description' => "{$reason}: {$contraCoa->name} ({$trx->trx_no})",
+                ],
+            ];
+        }
+
+        $this->postEntries(
+            $trx->trx_no . '-REV',
+            'non_cashier_trx_reversal',
+            $trx->id,
+            now(),
+            $lines
+        );
+    }
 }

@@ -468,18 +468,44 @@ export async function renderSettingsView(container) {
   });
 
   document.getElementById('setResetBtn')?.addEventListener('click', () => {
-    openConfirmDeleteModal({
-      title: 'Reset Data Default',
-      message: 'Seluruh data transaksi (penjualan, pembelian, kas/bank, mutasi gudang) akan di-reset ke kondisi awal seeder. Lanjutkan?',
-      confirmLabel: 'Ya, Reset Data',
-      onConfirm: async () => {
-        const resp = await apiFetch('/api/settings/reset', { method: 'POST' });
-        await outboxClear();
-        const boot = await apiFetch('/api/bootstrap');
-        await applyBootstrapPayload(boot);
-        showToast(resp.message, 'success');
-        renderSettingsView(container);
-      },
+    openModal(`
+      <div class="px-6 py-4 bg-[#FEE2E2] border-b border-[#B91C1C]/20 flex justify-between items-center">
+        <h3 class="font-bold text-base text-[#B91C1C]">Konfirmasi Reset Data Default</h3>
+        <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#B91C1C]"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="setResetConfirmForm" class="p-6 space-y-4 text-xs">
+        <p class="text-[#3E2415] leading-relaxed">
+          Seluruh data transaksi (penjualan, pembelian, kas/bank, mutasi gudang) akan di-reset ke kondisi awal seeder. Akun pengguna &amp; kata sandi tetap dipertahankan.
+        </p>
+        <div>
+          <label class="block font-bold text-[#3E2415] mb-1">Masukkan Kata Sandi Superadmin Anda *</label>
+          <input name="current_password" type="password" required autocomplete="current-password" class="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#B91C1C] text-white font-semibold">Ya, Reset Data</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('setResetConfirmForm')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      await withSubmitGuard(f, async () => {
+        try {
+          const resp = await apiFetch('/api/settings/reset', {
+            method: 'POST',
+            body: JSON.stringify({ current_password: f.current_password.value }),
+          });
+          await outboxClear();
+          const boot = await apiFetch('/api/bootstrap');
+          await applyBootstrapPayload(boot);
+          closeModal();
+          showToast(resp.message, 'success');
+          renderSettingsView(container);
+        } catch (err) {
+          showToast(err.message || 'Gagal mereset sistem.', 'error');
+        }
+      }, { loadingText: 'Mereset...' });
     });
   });
 }

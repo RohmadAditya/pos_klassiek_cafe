@@ -46,6 +46,26 @@ class BackupService
         'activity_logs',
     ];
 
+    private function hmacKey(): string
+    {
+        $appKey = (string) config('app.key', '');
+        if (str_starts_with($appKey, 'base64:')) {
+            $decoded = base64_decode(substr($appKey, 7), true);
+            if ($decoded !== false) {
+                $appKey = $decoded;
+            }
+        }
+
+        return hash_hkdf('sha256', $appKey, 32, 'klassiek-pos-backup-integrity-v2');
+    }
+
+    public function computeSignature(array $tables): string
+    {
+        $encoded = json_encode($tables, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return hash_hmac('sha256', (string) $encoded, $this->hmacKey());
+    }
+
     /**
      * Export a complete snapshot of all business tables.
      */
@@ -58,7 +78,13 @@ class BackupService
             if (! Schema::hasTable($table)) {
                 continue;
             }
-            $rows = DB::table($table)->get()->map(fn ($row) => (array) $row)->all();
+            $rows = DB::table($table)->get()->map(function ($row) use ($table) {
+                $arr = (array) $row;
+                if ($table === 'users') {
+                    unset($arr['remember_token']);
+                }
+                return $arr;
+            })->all();
             $tables[$table] = $rows;
             $counts[$table] = count($rows);
         }
@@ -67,6 +93,8 @@ class BackupService
             'app' => self::APP_ID,
             'version' => self::FORMAT_VERSION,
             'exported_at' => now()->toIso8601String(),
+            'signature_algo' => 'hmac-sha256',
+            'signature' => $this->computeSignature($tables),
             'counts' => $counts,
             'sales_count' => $counts['sales'] ?? 0,
             'purchases_count' => $counts['purchases'] ?? 0,
@@ -81,7 +109,7 @@ class BackupService
      * @param  array<string, mixed>  $payload
      * @return array<string, int> Restored row counts per table.
      */
-    public function restore(array $payload): array
+    public function restore(array $payload, ?int $preserveTokenId = null): array
     {
         if (($payload['app'] ?? null) !== self::APP_ID) {
             throw ValidationException::withMessages([
@@ -93,6 +121,20 @@ class BackupService
         if (! is_array($incomingTables) || empty($incomingTables)) {
             throw ValidationException::withMessages([
                 'backup' => ['Isi backup tidak memuat data tabel yang dapat di-restore.'],
+            ]);
+        }
+
+        $providedSig = $payload['signature'] ?? null;
+        if (! is_string($providedSig) || $providedSig === '') {
+            throw ValidationException::withMessages([
+                'backup' => ['File backup tidak memiliki tanda tangan integritas (HMAC). Restore ditolak demi keamanan.'],
+            ]);
+        }
+
+        $expectedSig = $this->computeSignature($incomingTables);
+        if (! hash_equals($expectedSig, $providedSig)) {
+            throw ValidationException::withMessages([
+                'backup' => ['Verifikasi integritas (HMAC) file backup gagal. File kemungkinan telah dimodifikasi atau berasal dari kunci aplikasi berbeda.'],
             ]);
         }
 
@@ -115,15 +157,34 @@ class BackupService
             ]);
         }
 
+        // Ensure restoring users table keeps at least one active superadmin
+        if (in_array('users', $targetTables, true)) {
+            $hasActiveSuperadmin = false;
+            foreach ($incomingTables['users'] as $u) {
+                if (is_array($u) && ($u['role'] ?? null) === 'superadmin' && ! empty($u['is_active'])) {
+                    $hasActiveSuperadmin = true;
+                    break;
+                }
+            }
+            if (! $hasActiveSuperadmin) {
+                throw ValidationException::withMessages([
+                    'backup' => ['Restore ditolak: tabel users pada backup harus memiliki minimal 1 akun Superadmin aktif.'],
+                ]);
+            }
+        }
+
         $restoredCounts = [];
 
         // Disable FK constraints OUTSIDE transaction (required for SQLite PRAGMA foreign_keys = OFF)
         Schema::disableForeignKeyConstraints();
 
         try {
-            DB::transaction(function () use ($targetTables, $incomingTables, &$restoredCounts) {
-                // Delete child -> parent
+            DB::transaction(function () use ($targetTables, $incomingTables, &$restoredCounts, $preserveTokenId) {
+                // Delete child -> parent (preserve existing activity_logs if incoming is empty)
                 foreach (array_reverse($targetTables) as $table) {
+                    if ($table === 'activity_logs' && empty($incomingTables['activity_logs'])) {
+                        continue;
+                    }
                     DB::table($table)->delete();
                 }
 
@@ -154,6 +215,20 @@ class BackupService
                     }
 
                     $restoredCounts[$table] = count($prepared);
+                }
+
+                // Revoke Sanctum tokens & sessions when users table is restored to prevent cross-account token confusion
+                if (in_array('users', $targetTables, true)) {
+                    if (Schema::hasTable('personal_access_tokens')) {
+                        $tokenQuery = DB::table('personal_access_tokens');
+                        if ($preserveTokenId !== null) {
+                            $tokenQuery->where('id', '!=', $preserveTokenId);
+                        }
+                        $tokenQuery->delete();
+                    }
+                    if (Schema::hasTable('sessions')) {
+                        DB::table('sessions')->delete();
+                    }
                 }
             });
 
