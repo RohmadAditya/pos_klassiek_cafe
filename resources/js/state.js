@@ -152,6 +152,7 @@ export const store = {
   lastSyncedAt: null,
 
   activeView: 'dashboard',
+  forbiddenContext: null,
   reportType: 'grid',
 
   sidebarCollapsed: false,
@@ -360,6 +361,7 @@ export function resetClientStore() {
   store.outboxCount = 0;
   store.lastSyncedAt = null;
   store.prefillTransfer = null;
+  store.forbiddenContext = null;
   store.pos.categoryId = 'all';
   store.pos.search = '';
   store.pos.paymentMethodId = null;

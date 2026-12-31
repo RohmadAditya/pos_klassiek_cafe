@@ -313,6 +313,21 @@ export function updateSidebarActiveState(activeId) {
   });
 }
 
+export function updateBottomNavActiveState(activeId) {
+  const nav = document.getElementById('mobileBottomNav');
+  if (!nav) return;
+
+  nav.querySelectorAll('button[data-bottom-nav-id]').forEach((btn) => {
+    const isActive = btn.dataset.bottomNavId === activeId;
+    btn.classList.toggle('active', isActive);
+    if (isActive) {
+      btn.setAttribute('aria-current', 'page');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
+}
+
 export function renderViewSkeleton(container) {
   if (!container) return;
   container.innerHTML = `

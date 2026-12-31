@@ -25,6 +25,7 @@ import {
   toggleDesktopCollapse,
   toggleDropdown,
   toggleMobileSidebar,
+  updateBottomNavActiveState,
   updateSidebarActiveState,
   updateTopbarStatus,
 } from './ui/shell.js';
@@ -34,6 +35,7 @@ import {
   renderCashBankTransfersView,
 } from './views/cashbank.js';
 import { renderDashboardView } from './views/dashboard.js';
+import { renderForbiddenView } from './views/forbidden.js';
 import { renderHistoryView } from './views/history.js';
 import { renderLoginView } from './views/login.js';
 import { renderMasterSectionView } from './views/master.js';
@@ -73,14 +75,45 @@ const VIEW_PERMISSIONS = {
   'activity-log': 'activity_log.read',
 };
 
-function defaultViewForUser(user) {
-  if (!user) return 'login';
+const VIEW_LABELS = {
+  dashboard: 'Beranda',
+  pos: 'Kasir (POS)',
+  history: 'Riwayat & Void',
+  shift: 'Buka / Tutup Shift',
+  'purchases-stock-in': 'Stock In Bahan Baku',
+  'purchases-non-stock': 'Operasional Harian',
+  warehouse: 'Stok Gudang',
+  'warehouse-stock-out': 'Stock Out Bahan Baku',
+  'warehouse-opname': 'Stok Opname',
+  'warehouse-movements': 'Kartu Mutasi Gudang',
+  cashbank: 'Kas & Bank',
+  'cashbank-transfers': 'Mutasi Kas',
+  'cashbank-non-cashier': 'Transaksi Non-Kasir',
+  'master-categories': 'Master Kategori',
+  'master-products': 'Produk',
+  'master-raw-materials': 'Master Bahan Baku',
+  'master-promos': 'Master Promo',
+  'master-suppliers': 'Master Supplier',
+  'master-payment-methods': 'Master Metode Bayar',
+  'master-addons': 'Master Varian & Add-On',
+  reports: 'Laporan',
+  users: 'Manajemen Pengguna',
+  settings: 'Pengaturan Sistem',
+  'activity-log': 'Log Aktivitas',
+};
+
+function findFirstAllowedView(user) {
+  if (!user) return null;
   const preferred = user.role === 'kasir' ? ['pos', 'dashboard'] : ['dashboard', 'pos'];
   for (const v of preferred) {
     if (isViewAllowed(v)) return v;
   }
-  const firstAllowed = Object.keys(VIEW_PERMISSIONS).find((v) => isViewAllowed(v));
-  return firstAllowed || 'pos';
+  return Object.keys(VIEW_PERMISSIONS).find((v) => isViewAllowed(v)) || null;
+}
+
+function defaultViewForUser(user) {
+  if (!user) return 'login';
+  return findFirstAllowedView(user) || 'pos';
 }
 
 function isViewAllowed(view) {
@@ -170,13 +203,32 @@ function navigateTo(target, { updateUrl = true, replace = false } = {}) {
     return;
   }
 
-  let view = normalizeTargetView(target);
+  const view = normalizeTargetView(target);
 
   if (!isViewAllowed(view)) {
-    showToast('403 Forbidden: Peran Anda tidak memiliki akses ke modul ini.', 'error');
-    view = defaultViewForUser(store.user);
+    store.activeView = 'forbidden';
+    store.forbiddenContext = {
+      view,
+      label: VIEW_LABELS[view] || view,
+      permission: VIEW_PERMISSIONS[view] || null,
+    };
+    document.body.dataset.initialView = view;
+
+    if (updateUrl && VIEW_PATHS[view] && window.location.pathname !== VIEW_PATHS[view]) {
+      const method = replace ? 'replaceState' : 'pushState';
+      window.history[method]({ view }, '', VIEW_PATHS[view]);
+    }
+
+    toggleMobileSidebar(false);
+    closeAllDropdowns();
+    updateSidebarActiveState(view);
+    updateBottomNavActiveState(view);
+    updateTopbarStatus();
+    renderCurrentView();
+    return;
   }
 
+  store.forbiddenContext = null;
   store.activeView = view;
   document.body.dataset.initialView = view;
 
@@ -188,6 +240,7 @@ function navigateTo(target, { updateUrl = true, replace = false } = {}) {
   toggleMobileSidebar(false);
   closeAllDropdowns();
   updateSidebarActiveState(view);
+  updateBottomNavActiveState(view);
   updateTopbarStatus();
   renderCurrentView();
 }
@@ -277,6 +330,16 @@ function renderCurrentView() {
     case 'activity-log':
       renderActivityLogView(main);
       break;
+    case 'forbidden': {
+      const fallbackView = findFirstAllowedView(store.user);
+      renderForbiddenView(main, {
+        ...(store.forbiddenContext || {}),
+        role: store.user?.role || '',
+        fallbackView,
+        fallbackLabel: fallbackView ? (VIEW_LABELS[fallbackView] || fallbackView) : '',
+      });
+      break;
+    }
     default:
       renderPosView(main);
   }
@@ -293,6 +356,7 @@ function showLoginScreen() {
     document.getElementById('appShellRoot')?.classList.remove('hidden');
     refreshIcons(document.getElementById('appTopbar'));
     refreshIcons(document.getElementById('appSidebar'));
+    refreshIcons(document.getElementById('mobileBottomNav'));
     renderSidebar();
     const initialAttr = document.body.dataset.initialView;
     const target = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
@@ -332,6 +396,20 @@ async function triggerManualSync() {
   invalidateApiCache();
   await processOutboxSync({ showNotice: showToast });
   renderCurrentView();
+}
+
+function refreshPage(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.querySelector('svg, i')?.classList.add('animate-spin');
+  }
+  invalidateApiCache();
+  if (!navigator.onLine) {
+    showToast('Perangkat offline — memuat ulang dari cache lokal.', 'warning');
+    setTimeout(() => window.location.reload(), 250);
+    return;
+  }
+  window.location.reload();
 }
 
 function testPrint58mm() {
@@ -385,6 +463,7 @@ window.KlassiekApp = {
   executePrint58mm,
   testPrint58mm,
   triggerManualSync,
+  refreshPage,
   logout,
 };
 
@@ -460,8 +539,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('appShellRoot')?.classList.remove('hidden');
   refreshIcons(document.getElementById('appTopbar'));
   refreshIcons(document.getElementById('appSidebar'));
+  refreshIcons(document.getElementById('mobileBottomNav'));
   const initialAttr = document.body.dataset.initialView;
-  const startView = initialAttr && initialAttr !== 'login' && isViewAllowed(initialAttr)
+  const startView = initialAttr && initialAttr !== 'login'
     ? initialAttr
     : defaultViewForUser(store.user);
   navigateTo(startView, { replace: true });
