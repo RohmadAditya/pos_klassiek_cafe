@@ -34,6 +34,8 @@ class DefaultDataSeeder extends Seeder
             'cafe_address' => 'Jl. Klassiek Heritage No. 18, Yogyakarta',
             'cafe_phone' => '(0274) 555-0198',
             'receipt_footer' => 'Terima kasih telah berkunjung ke Klassiek.',
+            'wifi_username' => '',
+            'wifi_password' => '',
             'printer_mode' => 'bluetooth_escpos',
             'auto_print' => '0',
             'pb1_enabled' => '0',

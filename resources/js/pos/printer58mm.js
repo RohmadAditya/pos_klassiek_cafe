@@ -72,11 +72,28 @@ function padPair(left, right, width = LINE_WIDTH) {
 }
 
 function wrapText(text, width = LINE_WIDTH, indent = '') {
-  const words = String(text || '').split(/\s+/);
+  const words = String(text || '').split(/\s+/).filter(Boolean);
   const lines = [];
+  const maxContent = Math.max(1, width - indent.length);
   let current = indent;
 
   for (const w of words) {
+    if (w.length > maxContent) {
+      if (current.trim()) {
+        lines.push(current);
+        current = indent;
+      }
+      for (let i = 0; i < w.length; i += maxContent) {
+        const part = w.slice(i, i + maxContent);
+        if (i + maxContent < w.length) {
+          lines.push(indent + part);
+        } else {
+          current = indent + part;
+        }
+      }
+      continue;
+    }
+
     if ((current + (current.trim() ? ' ' : '') + w).length > width) {
       if (current.trim()) lines.push(current);
       current = indent + w;
@@ -159,6 +176,15 @@ export function buildCustomerReceiptLines(sale, settings = {}, isReprint = false
   push(padPair('Bayar (' + (sale.payment_method_name || '-') + ')', formatRupiah(sale.paid_amount)));
   push(padPair('Kembalian', formatRupiah(sale.change_amount)));
   push(SEP);
+
+  const wifiUser = String(settings.wifi_username || '').trim();
+  const wifiPass = String(settings.wifi_password || '').trim();
+  if (wifiUser || wifiPass) {
+    push(padCenter('INFO WIFI'), true, 'center');
+    if (wifiUser) wrapText('WiFi: ' + wifiUser).forEach((l) => push(padCenter(l), false, 'center'));
+    if (wifiPass) wrapText('Pass: ' + wifiPass).forEach((l) => push(padCenter(l), false, 'center'));
+    push(SEP);
+  }
 
   wrapText(settings.receipt_footer || 'Terima kasih telah berkunjung').forEach((l) => push(padCenter(l), false, 'center'));
   push('');

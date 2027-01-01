@@ -261,4 +261,41 @@ class SecurityAndBackupTest extends TestCase
         $this->getJson('/api/settings/backups/..%2F.env')->assertStatus(404);
         $this->getJson('/api/settings/backups/secret.txt')->assertStatus(422);
     }
+
+    public function test_wifi_settings_can_be_saved_cleared_and_validated(): void
+    {
+        Sanctum::actingAs($this->kasir);
+        $this->putJson('/api/settings', [
+            'wifi_username' => 'Klassiek_Guest',
+            'wifi_password' => 'kopi2027',
+        ])->assertStatus(403);
+
+        Sanctum::actingAs($this->superadmin);
+        $this->putJson('/api/settings', [
+            'wifi_username' => 'Klassiek_Guest',
+            'wifi_password' => 'kopi2027',
+        ])->assertOk()
+            ->assertJsonPath('settings.wifi_username', 'Klassiek_Guest')
+            ->assertJsonPath('settings.wifi_password', 'kopi2027');
+
+        $this->getJson('/api/settings')
+            ->assertOk()
+            ->assertJsonPath('settings.wifi_username', 'Klassiek_Guest')
+            ->assertJsonPath('settings.wifi_password', 'kopi2027');
+
+        // Clearing WiFi credentials (empty strings converted to null by middleware) must succeed
+        $this->putJson('/api/settings', [
+            'wifi_username' => '',
+            'wifi_password' => '',
+        ])->assertOk()
+            ->assertJsonPath('settings.wifi_username', '')
+            ->assertJsonPath('settings.wifi_password', '');
+
+        // Overlong credentials (> 100 chars) must fail validation
+        $this->putJson('/api/settings', [
+            'wifi_username' => str_repeat('a', 101),
+            'wifi_password' => str_repeat('b', 101),
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['wifi_username', 'wifi_password']);
+    }
 }

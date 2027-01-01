@@ -1,5 +1,5 @@
 import { apiFetch, isAbortError } from '../api.js';
-import { outboxClear } from '../pwa/idb.js';
+import { idbSet, outboxClear } from '../pwa/idb.js';
 import { applyBootstrapPayload, processOutboxSync } from '../pwa/sync.js';
 import { can, getViewRenderState, hasRole, isViewRenderStale, refreshIcons, store } from '../state.js';
 import { cleanupContainerUI, enhanceContainerUI, getNumericValue, withSubmitGuard } from '../ui/plugins.js';
@@ -279,6 +279,10 @@ export async function renderSettingsView(container) {
           </div>
           <div><label class="block font-bold mb-1">Alamat Kafe</label><input name="cafe_address" value="${escapeHtml(settings.cafe_address || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
           <div><label class="block font-bold mb-1">Pesan Footer Struk</label><input name="receipt_footer" value="${escapeHtml(settings.receipt_footer || '')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="block font-bold mb-1">Username WiFi (SSID)</label><input name="wifi_username" maxlength="100" value="${escapeHtml(settings.wifi_username || '')}" placeholder="Contoh: Klassiek_FreeWiFi" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
+            <div><label class="block font-bold mb-1">Password WiFi</label><input name="wifi_password" maxlength="100" value="${escapeHtml(settings.wifi_password || '')}" placeholder="Kosongkan jika tanpa password" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
+          </div>
 
           <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
@@ -376,6 +380,8 @@ export async function renderSettingsView(container) {
             cafe_address: f.cafe_address.value.trim(),
             cafe_phone: f.cafe_phone.value.trim(),
             receipt_footer: f.receipt_footer.value.trim(),
+            wifi_username: f.wifi_username.value.trim(),
+            wifi_password: f.wifi_password.value.trim(),
             printer_mode: f.printer_mode.value,
             default_drawer_float: getNumericValue(f.default_drawer_float, 0),
             pb1_rate: getNumericValue(f.pb1_rate, 0),
@@ -384,6 +390,7 @@ export async function renderSettingsView(container) {
           }),
         });
         store.settings = resp.settings;
+        await idbSet('settings', resp.settings).catch(() => {});
         showToast(resp.message, 'success');
       } catch (err) {
         showToast(err.message, 'error');
