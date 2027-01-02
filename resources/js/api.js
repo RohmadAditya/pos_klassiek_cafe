@@ -103,8 +103,13 @@ export async function apiFetch(path, options = {}) {
   if (!response.ok) {
     let msg = data?.message || `Kesalahan server (${response.status}).`;
     if (data?.errors && typeof data.errors === 'object') {
-      const firstErr = Object.values(data.errors).flat()[0];
-      if (firstErr) msg = firstErr;
+      const uniqueErrors = [...new Set(Object.values(data.errors).flat().filter(Boolean))];
+      if (uniqueErrors.length === 1) {
+        msg = uniqueErrors[0];
+      } else if (uniqueErrors.length > 1) {
+        const extra = uniqueErrors.length - 1;
+        msg = `${uniqueErrors[0]} (+${extra} kesalahan lainnya)`;
+      }
     }
     throw new ApiError(msg, response.status, data, false, false);
   }
