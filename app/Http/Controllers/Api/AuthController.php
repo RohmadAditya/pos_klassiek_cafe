@@ -107,14 +107,22 @@ class AuthController extends Controller
             ];
         }
 
-        $drawerAccount = CashBankAccount::where('account_type', 'cash_drawer')->first();
+        $canSeeBuyPrice = $canSeeHpp || $user->hasPermission('special.manage_recipes', 'purchases_stock_in.read');
+        $canSeeRecentSales = $user->hasPermission('history.read', 'pos.read', 'reports.read');
+        $canSeeDrawerBalance = $user->hasPermission('shift.read', 'pos.read', 'cashbank.read', 'reports.read');
 
-        $recentSales = Sale::with(['items', 'paymentMethod', 'promo', 'user', 'shift', 'voidAuthorizedByUser'])
-            ->latest('created_at')
-            ->limit(60)
-            ->get()
-            ->map(fn (Sale $sale) => SaleController::formatSale($sale, $canSeeHpp))
-            ->values();
+        $drawerAccount = $canSeeDrawerBalance
+            ? CashBankAccount::where('account_type', 'cash_drawer')->first()
+            : null;
+
+        $recentSales = $canSeeRecentSales
+            ? Sale::with(['items', 'paymentMethod', 'promo', 'user', 'shift', 'voidAuthorizedByUser'])
+                ->latest('created_at')
+                ->limit(60)
+                ->get()
+                ->map(fn (Sale $sale) => SaleController::formatSale($sale, $canSeeHpp))
+                ->values()
+            : collect();
 
         return [
             'user' => $this->formatUser($user),
@@ -137,7 +145,7 @@ class AuthController extends Controller
                 'unit' => $r->unit,
                 'current_stock' => (float) $r->current_stock,
                 'min_stock' => (float) $r->min_stock,
-                'last_buy_price' => (float) $r->last_buy_price,
+                'last_buy_price' => $canSeeBuyPrice ? (float) $r->last_buy_price : null,
                 'status' => $r->stockStatus(),
             ])->values(),
             'promos' => Promo::orderBy('name')->get(),
@@ -148,7 +156,7 @@ class AuthController extends Controller
                 ->where('is_active', true)
                 ->orderBy('id')
                 ->get(),
-            'drawer_balance' => $drawerAccount ? (float) $drawerAccount->current_balance : 0.0,
+            'drawer_balance' => $canSeeDrawerBalance ? ($drawerAccount ? (float) $drawerAccount->current_balance : 0.0) : null,
             'active_shift' => $activeShiftData,
             'recent_sales' => $recentSales,
             'server_time' => now()->toIso8601String(),

@@ -95,6 +95,9 @@ class MasterController extends Controller
     {
         $user = $request->user();
         $canSeeHpp = $user->canSeeHpp();
+        if ($request->has('sku')) {
+            $request->merge(['sku' => strtoupper(trim((string) $request->input('sku')))]);
+        }
         $validated = $request->validate([
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'sku' => ['required', 'string', 'max:64', 'unique:products,sku'],
@@ -150,6 +153,10 @@ class MasterController extends Controller
     {
         $user = $request->user();
         $canSeeHpp = $user->canSeeHpp();
+
+        if ($request->has('sku')) {
+            $request->merge(['sku' => strtoupper(trim((string) $request->input('sku')))]);
+        }
 
         $rules = [
             'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
@@ -425,26 +432,45 @@ class MasterController extends Controller
     }
 
     // ================= RAW MATERIALS =================
-    public function rawMaterialsIndex(): JsonResponse
+    private function formatRawMaterial(RawMaterial $r, bool $canSeeHppCost, bool $canSeeBuyPrice): array
     {
+        return [
+            'id' => $r->id,
+            'code' => $r->code,
+            'name' => $r->name,
+            'unit' => $r->unit,
+            'current_stock' => (float) $r->current_stock,
+            'min_stock' => (float) $r->min_stock,
+            'standard_cost' => $canSeeHppCost ? (float) $r->standard_cost : null,
+            'last_buy_price' => $canSeeBuyPrice ? (float) $r->last_buy_price : null,
+            'is_actual_higher' => $canSeeHppCost ? ((float) $r->last_buy_price > (float) $r->standard_cost + 0.0001) : false,
+            'status' => $r->stockStatus(),
+        ];
+    }
+
+    public function rawMaterialsIndex(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $canSeeHppCost = $user->canSeeHpp() || $user->hasPermission('special.manage_recipes');
+        $canSeeBuyPrice = $canSeeHppCost || $user->hasPermission('purchases_stock_in.read');
+
         return response()->json([
-            'raw_materials' => RawMaterial::orderBy('name')->get()->map(fn (RawMaterial $r) => [
-                'id' => $r->id,
-                'code' => $r->code,
-                'name' => $r->name,
-                'unit' => $r->unit,
-                'current_stock' => (float) $r->current_stock,
-                'min_stock' => (float) $r->min_stock,
-                'standard_cost' => (float) $r->standard_cost,
-                'last_buy_price' => (float) $r->last_buy_price,
-                'is_actual_higher' => (float) $r->last_buy_price > (float) $r->standard_cost + 0.0001,
-                'status' => $r->stockStatus(),
-            ]),
+            'raw_materials' => RawMaterial::orderBy('name')->get()
+                ->map(fn (RawMaterial $r) => $this->formatRawMaterial($r, $canSeeHppCost, $canSeeBuyPrice)),
+            'can_see_hpp' => $canSeeHppCost,
         ]);
     }
 
     public function rawMaterialsStore(Request $request, \App\Services\InventoryService $inventory): JsonResponse
     {
+        $user = $request->user();
+        $canManageCost = $user->canSeeHpp() || $user->hasPermission('special.manage_recipes');
+        $canSeeBuyPrice = $canManageCost || $user->hasPermission('purchases_stock_in.read');
+
+        if ($request->has('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:64', 'unique:raw_materials,code'],
             'name' => ['required', 'string', 'max:150'],
@@ -455,13 +481,28 @@ class MasterController extends Controller
             'last_buy_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $lastBuyPrice = round((float) ($validated['last_buy_price'] ?? 0), 4);
-        $standardCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
-            ? round((float) $validated['standard_cost'], 4)
-            : $lastBuyPrice;
         $initialStock = round((float) ($validated['current_stock'] ?? 0), 3);
+        if ($initialStock > 0 && ! in_array($user->role, [User::ROLE_OWNER, User::ROLE_SUPERADMIN], true)) {
+            return response()->json([
+                'message' => 'Hanya Owner atau Superadmin yang berwenang mencatat Stok Awal saat menambah bahan baku.',
+            ], 403);
+        }
 
-        $material = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $validated, $lastBuyPrice, $standardCost, $initialStock, $inventory) {
+        $requestedLastBuy = round((float) ($validated['last_buy_price'] ?? 0), 4);
+        $requestedStdCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
+            ? round((float) $validated['standard_cost'], 4)
+            : $requestedLastBuy;
+
+        if (! $canManageCost && ($requestedStdCost > 0 || $requestedLastBuy > 0)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses mengatur Harga Standar HPP atau Harga Beli bahan baku.',
+            ], 403);
+        }
+
+        $lastBuyPrice = $canManageCost ? $requestedLastBuy : 0.0;
+        $standardCost = $canManageCost ? $requestedStdCost : 0.0;
+
+        $material = \Illuminate\Support\Facades\DB::transaction(function () use ($user, $validated, $lastBuyPrice, $standardCost, $initialStock, $inventory) {
             $mat = RawMaterial::create([
                 'code' => strtoupper(trim($validated['code'])),
                 'name' => $validated['name'],
@@ -475,7 +516,7 @@ class MasterController extends Controller
             if ($initialStock > 0) {
                 $unitCost = $lastBuyPrice > 0 ? $lastBuyPrice : $standardCost;
                 $inventory->recordOpeningStock(
-                    $request->user(),
+                    $user,
                     [[
                         'raw_material_id' => $mat->id,
                         'qty' => $initialStock,
@@ -489,11 +530,22 @@ class MasterController extends Controller
             return $mat;
         });
 
-        return response()->json(['message' => 'Bahan baku ditambahkan.', 'raw_material' => $material], 201);
+        return response()->json([
+            'message' => 'Bahan baku ditambahkan.',
+            'raw_material' => $this->formatRawMaterial($material, $canManageCost, $canSeeBuyPrice),
+        ], 201);
     }
 
     public function rawMaterialsUpdate(Request $request, RawMaterial $rawMaterial): JsonResponse
     {
+        $user = $request->user();
+        $canManageCost = $user->canSeeHpp() || $user->hasPermission('special.manage_recipes');
+        $canSeeBuyPrice = $canManageCost || $user->hasPermission('purchases_stock_in.read');
+
+        if ($request->has('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:64', 'unique:raw_materials,code,' . $rawMaterial->id],
             'name' => ['required', 'string', 'max:150'],
@@ -503,13 +555,43 @@ class MasterController extends Controller
             'last_buy_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
+        if ($validated['unit'] !== $rawMaterial->unit) {
+            $compatible = array_map(
+                fn (string $u) => $this->recipes->normalizeUnit($u),
+                $this->recipes->getCompatibleUnits($validated['unit'])
+            );
+            $incompatibleItem = $rawMaterial->recipeItems()->get()->first(function ($item) use ($compatible) {
+                return ! in_array($this->recipes->normalizeUnit((string) $item->unit), $compatible, true);
+            });
+            if ($incompatibleItem) {
+                return response()->json([
+                    'message' => "Satuan tidak dapat diubah ke '{$validated['unit']}' karena masih ada resep yang memakai satuan '{$incompatibleItem->unit}'.",
+                ], 422);
+            }
+        }
+
         $oldStandardCost = (float) $rawMaterial->standard_cost;
-        $newStandardCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
+        $oldLastBuyPrice = (float) $rawMaterial->last_buy_price;
+
+        $stdCostProvided = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null;
+        $buyPriceProvided = array_key_exists('last_buy_price', $validated) && $validated['last_buy_price'] !== null;
+
+        if (! $canManageCost) {
+            $stdChanged = $stdCostProvided && abs(round((float) $validated['standard_cost'], 4) - $oldStandardCost) >= 0.0001;
+            $buyChanged = $buyPriceProvided && abs(round((float) $validated['last_buy_price'], 4) - $oldLastBuyPrice) >= 0.0001;
+            if ($stdChanged || $buyChanged) {
+                return response()->json([
+                    'message' => 'Anda tidak memiliki akses mengubah Harga Standar HPP atau Harga Beli bahan baku.',
+                ], 403);
+            }
+        }
+
+        $newStandardCost = ($canManageCost && $stdCostProvided)
             ? round((float) $validated['standard_cost'], 4)
             : $oldStandardCost;
-        $newLastBuyPrice = array_key_exists('last_buy_price', $validated) && $validated['last_buy_price'] !== null
+        $newLastBuyPrice = ($canManageCost && $buyPriceProvided)
             ? round((float) $validated['last_buy_price'], 4)
-            : (float) $rawMaterial->last_buy_price;
+            : $oldLastBuyPrice;
 
         $rawMaterial->update([
             'code' => strtoupper(trim($validated['code'])),
@@ -520,11 +602,14 @@ class MasterController extends Controller
             'last_buy_price' => $newLastBuyPrice,
         ]);
 
-        if (abs($oldStandardCost - $newStandardCost) >= 0.0001) {
+        if ($canManageCost && abs($oldStandardCost - $newStandardCost) >= 0.0001) {
             $this->recipes->syncHppByRawMaterial($rawMaterial);
         }
 
-        return response()->json(['message' => 'Bahan baku diperbarui.', 'raw_material' => $rawMaterial]);
+        return response()->json([
+            'message' => 'Bahan baku diperbarui.',
+            'raw_material' => $this->formatRawMaterial($rawMaterial->fresh(), $canManageCost, $canSeeBuyPrice),
+        ]);
     }
 
     public function rawMaterialsDestroy(RawMaterial $rawMaterial): JsonResponse

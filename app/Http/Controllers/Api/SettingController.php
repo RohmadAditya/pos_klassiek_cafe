@@ -550,7 +550,7 @@ class SettingController extends Controller
 
     public function resetSystem(Request $request): JsonResponse
     {
-        if (app()->environment('production') && ! filter_var(env('ALLOW_SYSTEM_RESET', false), FILTER_VALIDATE_BOOLEAN)) {
+        if (app()->environment('production') && ! config('app.allow_system_reset', false)) {
             return response()->json([
                 'message' => 'Reset sistem dinonaktifkan di lingkungan produksi demi keamanan data.',
             ], 403);

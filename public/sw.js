@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'klassiek-pos-cec3afa8c0';
+const CACHE_VERSION = 'klassiek-pos-bf3b500dd0';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -114,7 +114,12 @@ self.addEventListener('fetch', (event) => {
       try {
         const networkResp = await fetch(request);
         if (networkResp && networkResp.ok) {
-          cache.put('/', networkResp.clone());
+          if (url.pathname === '/') {
+            cache.put('/', networkResp.clone());
+          }
+          return networkResp;
+        }
+        if (networkResp && networkResp.status >= 400 && networkResp.status < 500) {
           return networkResp;
         }
         return (await cache.match('/')) || networkResp;

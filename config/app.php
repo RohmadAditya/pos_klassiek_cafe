@@ -123,4 +123,8 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    'allow_system_reset' => filter_var(env('ALLOW_SYSTEM_RESET', false), FILTER_VALIDATE_BOOLEAN),
+
 ];

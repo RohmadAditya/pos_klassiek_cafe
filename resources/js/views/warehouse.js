@@ -207,6 +207,7 @@ function openEditStockOutModal(mv, onDone) {
 }
 
 function openRawMaterialEditModal(item, onDone) {
+  const canManageCost = canAny('special.see_hpp', 'special.manage_recipes');
   openModal(`
     <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
       <h3 class="font-bold text-base text-[#3E2415]">Edit Bahan Baku Gudang</h3>
@@ -218,9 +219,9 @@ function openRawMaterialEditModal(item, onDone) {
         <div><label class="block font-bold mb-1">Satuan *</label><select name="unit" required class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${renderUnitOptions(item.unit)}</select></div>
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item.name)}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid ${canManageCost ? 'grid-cols-2' : 'grid-cols-1'} gap-3">
         <div><label class="block font-bold mb-1">Batas Minimum *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item.min_stock}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Harga Beli Terakhir *</label><input name="last_buy_price" type="text" inputmode="decimal" data-an="currency" required value="${item.last_buy_price}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        ${canManageCost ? `<div><label class="block font-bold mb-1">Harga Beli Terakhir *</label><input name="last_buy_price" type="number" step="any" min="0" required value="${item.last_buy_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t border-[#E5DACB]">
         <button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
@@ -232,17 +233,20 @@ function openRawMaterialEditModal(item, onDone) {
   document.getElementById('whRawEditForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    const payload = {
+      code: f.code.value.trim(),
+      name: f.name.value.trim(),
+      unit: f.unit.value.trim(),
+      min_stock: getNumericValue(f.min_stock, 0),
+    };
+    if (canManageCost && f.last_buy_price) {
+      payload.last_buy_price = Number(f.last_buy_price.value) || 0;
+    }
     await withSubmitGuard(f, async () => {
       try {
         await apiFetch(`/api/master/raw-materials/${item.id}`, {
           method: 'PUT',
-          body: JSON.stringify({
-            code: f.code.value.trim(),
-            name: f.name.value.trim(),
-            unit: f.unit.value.trim(),
-            min_stock: getNumericValue(f.min_stock, 0),
-            last_buy_price: getNumericValue(f.last_buy_price, 0),
-          }),
+          body: JSON.stringify(payload),
         });
         closeModal();
         showToast('Bahan baku diperbarui.', 'success');
@@ -418,7 +422,9 @@ function openOpnameDetailModal(opname, onDone) {
 }
 
 function openOpeningStockModal(materials, onDone) {
-  const today = new Date().toISOString().slice(0, 10);
+  const nowDate = new Date();
+  let openingDate = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  let notes = '';
   let rows = [{ raw_material_id: '', qty: '', unit_cost: '' }];
 
   const getMat = (id) => materials.find((m) => String(m.id) === String(id)) || null;
@@ -453,11 +459,11 @@ function openOpeningStockModal(materials, onDone) {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-bold text-[#3E2415] mb-1">Tanggal Stok Awal</label>
-            <input name="opening_date" type="date" value="${today}" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+            <input name="opening_date" type="date" value="${escapeHtml(openingDate)}" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
           </div>
           <div>
             <label class="block font-bold text-[#3E2415] mb-1">Keterangan (Opsional)</label>
-            <input name="notes" type="text" placeholder="Contoh: Saldo awal gudang per pembukaan sistem" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+            <input name="notes" type="text" value="${escapeHtml(notes)}" placeholder="Contoh: Saldo awal gudang per pembukaan sistem" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
           </div>
         </div>
 
@@ -498,7 +504,7 @@ function openOpeningStockModal(materials, onDone) {
                   </div>
                   <div class="col-span-7 sm:col-span-2 order-4 sm:order-3">
                     <label class="block text-[10px] font-bold text-[#6E5849] mb-1">Harga / Satuan</label>
-                    <input data-os-cost="${idx}" type="number" step="0.01" min="0" value="${escapeHtml(row.unit_cost)}" placeholder="0" class="w-full px-2.5 py-2.5 sm:py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none focus:border-[#B87A3D]" />
+                    <input data-os-cost="${idx}" type="number" step="any" min="0" value="${escapeHtml(row.unit_cost)}" placeholder="0" class="w-full px-2.5 py-2.5 sm:py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none focus:border-[#B87A3D]" />
                   </div>
                   <div class="col-span-12 sm:col-span-2 flex sm:block items-center justify-between pt-2 mt-0.5 border-t border-[#E5DACB]/70 sm:border-0 sm:pt-0 sm:mt-0 sm:text-right order-5 sm:order-4">
                     <label class="block text-[10px] font-bold text-[#6E5849] sm:mb-1">Nilai Aset</label>
@@ -537,7 +543,15 @@ function openOpeningStockModal(materials, onDone) {
     );
 
     const dialog = document.getElementById('modalDialog');
+    const osForm = document.getElementById('openingStockModalForm');
     updateSummary();
+
+    osForm?.opening_date?.addEventListener('change', (e) => {
+      openingDate = e.target.value;
+    });
+    osForm?.notes?.addEventListener('input', (e) => {
+      notes = e.target.value;
+    });
 
     document.getElementById('osAddRowBtn')?.addEventListener('click', () => {
       rows.push({ raw_material_id: '', qty: '', unit_cost: '' });

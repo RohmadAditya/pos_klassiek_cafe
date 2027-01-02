@@ -256,9 +256,9 @@ class ReportExportService
             $d = $reports->warehouseReport($start, $end);
             $dataset['title'] = 'Laporan Mutasi & Opname Gudang';
             $dataset['period'] = "{$d['period']['start']} s/d {$d['period']['end']}";
-            $dataset['headers'] = ['Kode', 'Bahan Baku', 'Satuan', 'Stok Awal', 'Masuk', 'Keluar (POS)', 'Keluar (Manual)', 'Opname', 'Stok Akhir', 'Harga Beli (Rp)', 'Nilai Aset (Rp)'];
-            $dataset['number_cols'] = [3, 4, 5, 6, 7, 8];
-            $dataset['currency_cols'] = [9, 10];
+            $dataset['headers'] = ['Kode', 'Bahan Baku', 'Satuan', 'Stok Awal', 'Input Stok Awal', 'Masuk', 'Keluar (POS)', 'Keluar (Manual)', 'Opname', 'Stok Akhir', 'Harga Beli (Rp)', 'Nilai Aset (Rp)'];
+            $dataset['number_cols'] = [3, 4, 5, 6, 7, 8, 9];
+            $dataset['currency_cols'] = [10, 11];
             $totalAsset = 0.0;
             foreach ($d['items'] as $row) {
                 $asset = (float) $row['asset_value'];
@@ -268,6 +268,7 @@ class ReportExportService
                     $row['name'],
                     $row['unit'],
                     (float) $row['start_stock'],
+                    (float) ($row['opening_stock'] ?? 0),
                     (float) $row['stock_in'],
                     (float) ($row['stock_out_pos'] ?? 0),
                     (float) ($row['stock_out_manual'] ?? 0),
@@ -278,7 +279,7 @@ class ReportExportService
                 ];
             }
             $totalIndex = count($dataset['rows']);
-            $dataset['rows'][] = ['TOTAL NILAI ASET', '', '', '', '', '', '', '', '', '', $totalAsset];
+            $dataset['rows'][] = ['TOTAL NILAI ASET', '', '', '', '', '', '', '', '', '', '', $totalAsset];
             $dataset['highlight_rows'][$totalIndex] = 'total';
 
             if (! empty($d['opnames'])) {

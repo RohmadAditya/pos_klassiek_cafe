@@ -24,12 +24,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        $trustedProxies = env('TRUSTED_PROXIES');
+        $trustedProxies = config('app.trusted_proxies');
         if (is_string($trustedProxies) && trim($trustedProxies) !== '') {
             $proxies = trim($trustedProxies) === '*'
                 ? '*'
                 : array_values(array_filter(array_map('trim', explode(',', $trustedProxies))));
             TrustProxies::at($proxies);
+        } else {
+            TrustProxies::flushState();
         }
         RateLimiter::for('login', function (Request $request) {
             $email = Str::lower((string) $request->input('email', ''));

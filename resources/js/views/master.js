@@ -372,9 +372,9 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3">${escapeHtml(r.unit)}</td>
                     <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(r.current_stock) || 0}">${r.current_stock}</td>
                     <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.min_stock) || 0}">${r.min_stock}</td>
-                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(r.standard_cost) || 0}">${fmtUnitPrice(r.standard_cost)}</td>
+                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(r.standard_cost) || 0}">${r.standard_cost === null || r.standard_cost === undefined ? '-' : fmtUnitPrice(r.standard_cost)}</td>
                     <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.last_buy_price) || 0}">
-                      <span class="${r.is_actual_higher ? 'text-[#B45309] font-bold' : 'text-[#6E5849]'}">${fmtUnitPrice(r.last_buy_price)}</span>
+                      <span class="${r.is_actual_higher ? 'text-[#B45309] font-bold' : 'text-[#6E5849]'}">${r.last_buy_price === null || r.last_buy_price === undefined ? '-' : fmtUnitPrice(r.last_buy_price)}</span>
                       ${r.is_actual_higher ? `<span class="ml-1 inline-block px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[9.5px] font-sans font-bold">↑ Naik</span>` : ''}
                     </td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
@@ -820,6 +820,8 @@ function openAddonModal(item, onDone) {
 }
 
 function openRawMaterialModal(item, onDone) {
+  const isOwnerOrAdmin = ['owner', 'superadmin'].includes(store.user?.role);
+  const canManageCost = canSeeHpp() || can('special.manage_recipes');
   openModal(`
     <div class="px-6 py-4 bg-[#F3ECE1] border-b border-[#E5DACB] flex justify-between items-center">
       <h3 class="font-bold text-base text-[#3E2415]">${item ? 'Edit Bahan Baku' : 'Tambah Bahan Baku'}</h3>
@@ -831,24 +833,28 @@ function openRawMaterialModal(item, onDone) {
         <div><label class="block font-bold mb-1">Satuan *</label><select name="unit" required class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${renderUnitOptions(item?.unit || 'gram')}</select></div>
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div class="grid grid-cols-2 gap-3">
-        ${!item ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="text" inputmode="decimal" data-an="qty" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
+      <div class="grid ${!item && isOwnerOrAdmin ? 'grid-cols-2' : 'grid-cols-1'} gap-3">
+        ${!item && isOwnerOrAdmin ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="text" inputmode="decimal" data-an="qty" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
         <div><label class="block font-bold mb-1">Batas Min Stok *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
-      <div class="p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block font-bold text-[#3E2415] mb-1">Harga Standar HPP / Satuan *</label>
-            <input name="standard_cost" type="number" step="0.01" min="0" required value="${item?.standard_cost ?? item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
-            <p class="text-[10px] text-[#6E5849] mt-0.5">Dipakai untuk kalkulasi HPP Resep.</p>
-          </div>
-          <div>
-            <label class="block font-bold text-[#6E5849] mb-1">Harga Beli Aktual (Stock In)</label>
-            <input name="last_buy_price" type="number" step="0.01" min="0" value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance" />
-            <p class="text-[10px] text-[#6E5849] mt-0.5">Otomatis ter-update dari nota Stock In.</p>
-          </div>
-        </div>
-      </div>
+      ${
+        canManageCost
+          ? `<div class="p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2">
+               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                 <div>
+                   <label class="block font-bold text-[#3E2415] mb-1">Harga Standar HPP / Satuan *</label>
+                   <input name="standard_cost" type="number" step="any" min="0" required value="${item?.standard_cost ?? item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+                   <p class="text-[10px] text-[#6E5849] mt-0.5">Dipakai untuk kalkulasi HPP Resep.</p>
+                 </div>
+                 <div>
+                   <label class="block font-bold text-[#6E5849] mb-1">Harga Beli Aktual (Stock In)</label>
+                   <input name="last_buy_price" type="number" step="any" min="0" value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance" />
+                   <p class="text-[10px] text-[#6E5849] mt-0.5">Otomatis ter-update dari nota Stock In.</p>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
     </form>`);
   document.getElementById('mRawForm')?.addEventListener('submit', async (e) => {
@@ -859,10 +865,10 @@ function openRawMaterialModal(item, onDone) {
       name: f.name.value.trim(),
       unit: f.unit.value.trim(),
       min_stock: getNumericValue(f.min_stock, 0),
-      standard_cost: Number(f.standard_cost.value) || 0,
-      last_buy_price: Number(f.last_buy_price.value) || 0,
     };
-    if (!item && f.current_stock) payload.current_stock = getNumericValue(f.current_stock, 0);
+    if (canManageCost && f.standard_cost) payload.standard_cost = Number(f.standard_cost.value) || 0;
+    if (canManageCost && f.last_buy_price) payload.last_buy_price = Number(f.last_buy_price.value) || 0;
+    if (!item && isOwnerOrAdmin && f.current_stock) payload.current_stock = getNumericValue(f.current_stock, 0);
     await withSubmitGuard(f, async () => {
       try {
         await apiFetch(item ? `/api/master/raw-materials/${item.id}` : '/api/master/raw-materials', {
@@ -1360,7 +1366,7 @@ async function openRecipeModal(ownerType, item, onDone) {
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5DACB]/60 text-[11px]">
               <div class="flex items-center gap-2">
                 <label class="text-[#6E5849] font-semibold whitespace-nowrap">Harga Standar / ${escapeHtml(selectedMat?.unit || '-')}:</label>
-                <input data-field="standard_cost" data-idx="${idx}" type="number" step="0.01" min="0" required value="${escapeHtml(row.standard_cost)}" class="w-28 px-2 py-1 rounded-lg bg-white border border-[#E5DACB] font-finance font-bold text-right text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+                <input data-field="standard_cost" data-idx="${idx}" type="number" step="any" min="0" required value="${escapeHtml(row.standard_cost)}" class="w-28 px-2 py-1 rounded-lg bg-white border border-[#E5DACB] font-finance font-bold text-right text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-[#6E5849]">

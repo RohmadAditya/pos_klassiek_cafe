@@ -15,37 +15,46 @@ class WarehouseController extends Controller
 {
     public function overview(Request $request): JsonResponse
     {
-        $materials = RawMaterial::withCount('movements')->orderBy('name')->get()->map(fn (RawMaterial $m) => [
-            'id' => $m->id,
-            'code' => $m->code,
-            'name' => $m->name,
-            'unit' => $m->unit,
-            'current_stock' => (float) $m->current_stock,
-            'min_stock' => (float) $m->min_stock,
-            'last_buy_price' => (float) $m->last_buy_price,
-            'standard_cost' => (float) $m->standard_cost,
-            'asset_value' => round((float) $m->current_stock * (float) $m->last_buy_price, 2),
-            'has_movements' => (int) ($m->movements_count ?? 0) > 0,
-            'status' => $m->stockStatus(),
-        ]);
+        $user = $request->user();
+        $canSeeHppCost = $user->canSeeHpp() || $user->hasPermission('special.manage_recipes');
+        $canSeeAssetValue = $canSeeHppCost || $user->hasPermission('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
+        $canSeeMovements = $user->hasPermission('warehouse_movements.read');
 
-        $movementsQuery = WarehouseMovement::with(['rawMaterial', 'user'])->latest('id');
-        if ($materialId = $request->query('raw_material_id')) {
-            $movementsQuery->where('raw_material_id', $materialId);
-        }
-        if ($movementType = $request->query('movement_type')) {
-            if ($movementType !== 'all') {
-                $movementsQuery->where('type', $movementType);
+        $materials = RawMaterial::withCount('movements')->orderBy('name')->get()->map(function (RawMaterial $m) use ($canSeeHppCost, $canSeeAssetValue) {
+            return [
+                'id' => $m->id,
+                'code' => $m->code,
+                'name' => $m->name,
+                'unit' => $m->unit,
+                'current_stock' => (float) $m->current_stock,
+                'min_stock' => (float) $m->min_stock,
+                'last_buy_price' => $canSeeAssetValue ? (float) $m->last_buy_price : null,
+                'standard_cost' => $canSeeHppCost ? (float) $m->standard_cost : null,
+                'asset_value' => $canSeeAssetValue ? round((float) $m->current_stock * (float) $m->last_buy_price, 2) : null,
+                'has_movements' => (int) ($m->movements_count ?? 0) > 0,
+                'status' => $m->stockStatus(),
+            ];
+        });
+
+        $movements = collect();
+        if ($canSeeMovements) {
+            $movementsQuery = WarehouseMovement::with(['rawMaterial', 'user'])->latest('id');
+            if ($materialId = $request->query('raw_material_id')) {
+                $movementsQuery->where('raw_material_id', $materialId);
             }
+            if ($movementType = $request->query('movement_type')) {
+                if ($movementType !== 'all') {
+                    $movementsQuery->where('type', $movementType);
+                }
+            }
+            $movementsLimit = max(10, min(500, (int) $request->query('movements_limit', 100)));
+            $movements = $movementsQuery->limit($movementsLimit)->get();
         }
-        $movementsLimit = max(10, min(500, (int) $request->query('movements_limit', 100)));
-
-        $canSeeAssetValue = $request->user()->hasPermission('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
 
         return response()->json([
             'raw_materials' => $materials,
             'total_asset_value' => $canSeeAssetValue ? round((float) $materials->sum('asset_value'), 2) : null,
-            'movements' => $movementsQuery->limit($movementsLimit)->get(),
+            'movements' => $movements,
         ]);
     }
 
