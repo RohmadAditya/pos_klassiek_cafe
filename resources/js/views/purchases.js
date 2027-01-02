@@ -22,10 +22,22 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
       purchase?.items && purchase.items.length > 0
         ? purchase.items.map((it) => ({
             raw_material_id: String(it.raw_material_id),
-            qty: Number(it.qty),
-            unit_cost: Number(it.unit_cost),
+            qty: Number(it.qty) || 0,
+            subtotal: Number(it.subtotal ?? (Number(it.qty) || 0) * (Number(it.unit_cost) || 0)) || 0,
           }))
-        : [{ raw_material_id: '', qty: 1, unit_cost: 0 }],
+        : [{ raw_material_id: '', qty: 1, subtotal: 0 }],
+  };
+
+  const formatUnitCostBadge = (qty, subtotal, unit) => {
+    const q = Number(qty) || 0;
+    const sub = Number(subtotal) || 0;
+    if (q <= 0 || sub <= 0) return `Rp 0${unit ? ` / ${unit}` : ''}`;
+    const uc = sub / q;
+    const formatted = uc.toLocaleString('id-ID', {
+      minimumFractionDigits: uc < 100 && Math.abs(uc - Math.round(uc)) > 0.001 ? 2 : 0,
+      maximumFractionDigits: 2,
+    });
+    return `Rp ${formatted}${unit ? ` / ${unit}` : ''}`;
   };
 
   const renderFormModal = () => {
@@ -37,7 +49,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         ? `Edit Operasional Harian — ${escapeHtml(purchase.purchase_no)}`
         : 'Catat Operasional Harian';
     const modalSubtitle = isRaw
-      ? 'Pembelian bahan baku otomatis menambah stok gudang (Stock In).'
+      ? 'Input Qty & Harga Beli total. Harga / Satuan dihitung otomatis & tidak mengubah HPP Standar Resep.'
       : 'Pengeluaran operasional harian non-stok (gas, es batu, perlengkapan, dll.).';
 
     openModal(
@@ -77,17 +89,20 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                    <button type="button" id="purModalAddItemBtn" class="text-[11px] font-bold text-[#B87A3D] hover:underline">+ Tambah Baris</button>
                  </div>
                  <div class="hidden sm:grid grid-cols-12 gap-2 px-2.5 text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wide">
-                   <span class="col-span-5">Bahan Baku</span>
-                   <span class="col-span-3">Qty</span>
-                   <span class="col-span-3">Harga / Satuan</span>
+                   <span class="col-span-4">Bahan Baku</span>
+                   <span class="col-span-2">Qty</span>
+                   <span class="col-span-3">Harga Beli (Total)</span>
+                   <span class="col-span-2 text-right">Harga / Satuan</span>
                    <span class="col-span-1 text-center">Aksi</span>
                  </div>
                  <div class="space-y-2">
                    ${state.items
-                     .map(
-                       (row, idx) => `
+                     .map((row, idx) => {
+                       const mat = rawMaterials.find((m) => String(m.id) === String(row.raw_material_id));
+                       const unitLabel = mat?.unit || '';
+                       return `
                        <div class="p-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] grid grid-cols-12 gap-2 items-center">
-                         <div class="col-span-12 sm:col-span-5 min-w-0">
+                         <div class="col-span-12 sm:col-span-4 min-w-0">
                            <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Bahan Baku</label>
                            <select data-pur-mat="${idx}" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] text-[11px]">
                              <option value="">Pilih Bahan...</option>
@@ -99,23 +114,27 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
                                .join('')}
                            </select>
                          </div>
-                         <div class="col-span-5 sm:col-span-3">
-                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Qty</label>
+                         <div class="col-span-4 sm:col-span-2">
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Qty${unitLabel ? ` (${escapeHtml(unitLabel)})` : ''}</label>
                            <input data-pur-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${row.qty}" placeholder="Qty" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
                          </div>
                          <div class="col-span-5 sm:col-span-3">
-                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Harga / Satuan</label>
-                           <input data-pur-cost="${idx}" type="text" inputmode="decimal" data-an="currency" value="${row.unit_cost}" placeholder="Harga/satuan" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-1">Harga Beli (Total)</label>
+                           <input data-pur-sub="${idx}" type="text" inputmode="decimal" data-an="currency" value="${row.subtotal}" placeholder="Harga beli total" class="w-full px-2 py-1.5 rounded-lg bg-white border border-[#E5DACB] font-finance text-[11px]" />
                          </div>
-                         <button type="button" data-pur-rm="${idx}" title="Hapus Baris" class="col-span-2 sm:col-span-1 text-[#B91C1C] flex justify-center pt-4 sm:pt-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                       </div>`
-                     )
+                         <div class="col-span-10 sm:col-span-2 text-left sm:text-right">
+                           <label class="block sm:hidden text-[10px] font-bold text-[#6E5849] mb-0.5">Harga / Satuan (Auto)</label>
+                           <span data-pur-uc="${idx}" class="inline-block px-2 py-1 rounded-lg bg-[#EFE7DB] text-[#3E2415] font-finance font-bold text-[10.5px] whitespace-nowrap">${formatUnitCostBadge(row.qty, row.subtotal, unitLabel)}</span>
+                         </div>
+                         <button type="button" data-pur-rm="${idx}" title="Hapus Baris" class="col-span-2 sm:col-span-1 text-[#B91C1C] flex justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                       </div>`;
+                     })
                      .join('')}
                  </div>
                  <div class="p-3 rounded-xl bg-[#F3ECE1] flex justify-between font-bold text-[#3E2415]">
                    <span>Total Nota Stock In</span>
                    <span id="purModalTotalPreview" class="font-finance">${formatRupiah(
-                     state.items.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.unit_cost) || 0), 0)
+                     state.items.reduce((s, r) => s + (Number(r.subtotal) || 0), 0)
                    )}</span>
                  </div>
                </div>`
@@ -137,7 +156,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
           </button>
         </div>
       </form>`,
-      'max-w-xl'
+      isRaw ? 'max-w-2xl' : 'max-w-xl'
     );
 
     const dialog = document.getElementById('modalDialog');
@@ -160,7 +179,7 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
 
     document.getElementById('purModalAddItemBtn')?.addEventListener('click', () => {
       syncStateFromDom();
-      state.items.push({ raw_material_id: '', qty: 1, unit_cost: 0 });
+      state.items.push({ raw_material_id: '', qty: 1, subtotal: 0 });
       renderFormModal();
     });
 
@@ -170,31 +189,43 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
         const matId = e.target.value;
         state.items[idx].raw_material_id = matId;
         const mat = rawMaterials.find((m) => String(m.id) === String(matId));
-        state.items[idx].unit_cost = mat ? Number(mat.last_buy_price || 0) : 0;
+        if (mat && (!state.items[idx].subtotal || Number(state.items[idx].subtotal) === 0)) {
+          state.items[idx].subtotal = Math.round((Number(state.items[idx].qty) || 0) * (Number(mat.last_buy_price) || 0));
+        }
         syncStateFromDom();
         renderFormModal();
       });
     });
 
-    const refreshTotal = () => {
+    const refreshRowAndTotal = (idx) => {
+      const row = state.items[idx];
+      if (row) {
+        const mat = rawMaterials.find((m) => String(m.id) === String(row.raw_material_id));
+        const ucEl = dialog?.querySelector(`[data-pur-uc="${idx}"]`);
+        if (ucEl) {
+          ucEl.textContent = formatUnitCostBadge(row.qty, row.subtotal, mat?.unit || '');
+        }
+      }
       const el = document.getElementById('purModalTotalPreview');
       if (el) {
-        const tot = state.items.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.unit_cost) || 0), 0);
+        const tot = state.items.reduce((s, r) => s + (Number(r.subtotal) || 0), 0);
         el.textContent = formatRupiah(tot);
       }
     };
 
     dialog?.querySelectorAll('[data-pur-qty]').forEach((inp) => {
       inp.addEventListener('input', (e) => {
-        state.items[Number(inp.dataset.purQty)].qty = getNumericValue(e.target, 0);
-        refreshTotal();
+        const idx = Number(inp.dataset.purQty);
+        state.items[idx].qty = getNumericValue(e.target, 0);
+        refreshRowAndTotal(idx);
       });
     });
 
-    dialog?.querySelectorAll('[data-pur-cost]').forEach((inp) => {
+    dialog?.querySelectorAll('[data-pur-sub]').forEach((inp) => {
       inp.addEventListener('input', (e) => {
-        state.items[Number(inp.dataset.purCost)].unit_cost = getNumericValue(e.target, 0);
-        refreshTotal();
+        const idx = Number(inp.dataset.purSub);
+        state.items[idx].subtotal = getNumericValue(e.target, 0);
+        refreshRowAndTotal(idx);
       });
     });
 
@@ -226,11 +257,16 @@ function openPurchaseModal(purchase, defaultExpenseType, accounts, rawMaterials,
           showToast('Pilih minimal 1 bahan baku dan kuantitas.', 'warning');
           return;
         }
-        payload.items = validItems.map((i) => ({
-          raw_material_id: Number(i.raw_material_id),
-          qty: Number(i.qty),
-          unit_cost: Number(i.unit_cost) || 0,
-        }));
+        payload.items = validItems.map((i) => {
+          const qty = Number(i.qty);
+          const subtotal = Number(i.subtotal) || 0;
+          return {
+            raw_material_id: Number(i.raw_material_id),
+            qty,
+            subtotal,
+            unit_cost: qty > 0 ? Number((subtotal / qty).toFixed(4)) : 0,
+          };
+        });
       } else {
         payload.total_amount = getNumericValue(f.total_amount, 0);
       }

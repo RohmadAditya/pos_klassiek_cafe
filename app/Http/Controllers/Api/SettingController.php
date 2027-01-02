@@ -53,6 +53,7 @@ class SettingController extends Controller
             'pb1_enabled' => ['sometimes', 'boolean'],
             'pb1_rate' => ['sometimes', 'numeric', 'min:0', 'max:50'],
             'default_drawer_float' => ['sometimes', 'numeric', 'min:0'],
+            'default_hpp_buffer_pct' => ['sometimes', 'numeric', 'min:0', 'max:100'],
         ]);
 
         $old = Setting::allAsMap();

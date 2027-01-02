@@ -121,12 +121,22 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3.5 px-4 font-finance text-[#6E5849] whitespace-nowrap">${escapeHtml(p.sku)}</td>
                     <td class="py-3.5 px-4 whitespace-nowrap"><span class="inline-block px-2.5 py-1 rounded-lg bg-[#F3ECE1] text-[#3E2415] font-semibold">${escapeHtml(p.category_name || '-')}</span></td>
                     ${showHpp ? `<td class="py-3.5 px-4 text-right font-finance text-[#6E5849] whitespace-nowrap" data-order="${Number(p.hpp_price) || 0}">
-                      <div class="font-semibold text-[#3E2415]/85">${formatRupiah(p.hpp_price)}</div>
-                      <div class="mt-1">
+                      <div class="font-semibold text-[#3E2415]/90">${formatRupiah(p.hpp_price)}</div>
+                      ${
+                        Number(p.effective_hpp_buffer_pct || 0) > 0
+                          ? `<div class="text-[10.5px] font-semibold text-[#92400E] mt-0.5">+${p.effective_hpp_buffer_pct}%: ${formatRupiah(p.hpp_buffered)}</div>`
+                          : ''
+                      }
+                      <div class="mt-1 flex items-center justify-end gap-1 flex-wrap">
                         ${
                           p.has_recipe
                             ? `<span class="inline-block px-1.5 py-0.5 rounded-md bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${p.recipe_count} bhn</span>`
                             : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
+                        }
+                        ${
+                          p.has_price_alert
+                            ? `<span title="Harga beli Stock In ada yang lebih tinggi dari Harga Standar HPP" class="inline-block px-1.5 py-0.5 rounded-md bg-[#FEF3C7] text-[#B45309] text-[10px] font-sans font-bold">⚠ Beli Naik</span>`
+                            : ''
                         }
                       </div>
                     </td>` : ''}
@@ -134,8 +144,12 @@ export async function renderMasterSectionView(container, section = 'products') {
                     ${
                       showHpp
                         ? `<td class="py-3.5 px-4 text-right font-finance whitespace-nowrap" data-order="${Number(p.gross_margin) || 0}">
-                            <div class="font-bold text-[#15803D]">${formatRupiah(p.gross_margin)}</div>
-                            <div class="text-[10.5px] font-semibold text-[#15803D]/80 mt-0.5">${p.gross_margin_pct}%</div>
+                            <div class="font-bold text-[#15803D]">${formatRupiah(p.gross_margin)} <span class="text-[10.5px] font-semibold text-[#15803D]/80">(${p.gross_margin_pct}%)</span></div>
+                            ${
+                              Number(p.effective_hpp_buffer_pct || 0) > 0
+                                ? `<div class="text-[10.5px] font-semibold ${Number(p.safe_margin) >= 0 ? 'text-[#92400E]' : 'text-[#B91C1C]'} mt-0.5">Aman: ${formatRupiah(p.safe_margin)} (${p.safe_margin_pct}%)</div>`
+                                : ''
+                            }
                           </td>`
                         : ''
                     }
@@ -274,12 +288,22 @@ export async function renderMasterSectionView(container, section = 'products') {
                   (a) => `<tr class="hover:bg-[#FAF6F0]">
                     <td class="py-3 pl-5 pr-3 font-bold text-[#3E2415]">${escapeHtml(a.name)}</td>
                     ${showHpp ? `<td class="py-3 px-3 text-right font-finance text-[#6E5849]" data-order="${Number(a.hpp_price) || 0}">
-                      <div>${formatRupiah(a.hpp_price)}</div>
-                      <div class="mt-0.5">
+                      <div class="font-semibold text-[#3E2415]/90">${formatRupiah(a.hpp_price)}</div>
+                      ${
+                        Number(a.effective_hpp_buffer_pct || 0) > 0
+                          ? `<div class="text-[10.5px] font-semibold text-[#92400E] mt-0.5">+${a.effective_hpp_buffer_pct}%: ${formatRupiah(a.hpp_buffered)}</div>`
+                          : ''
+                      }
+                      <div class="mt-0.5 flex items-center justify-end gap-1 flex-wrap">
                         ${
                           a.has_recipe
                             ? `<span class="inline-block px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px] font-sans font-bold">Resep · ${a.recipe_count} bhn</span>`
                             : `<span class="inline-block px-1.5 py-0.5 rounded bg-[#F3ECE1] text-[#6E5849] text-[10px] font-sans font-semibold">HPP Manual</span>`
+                        }
+                        ${
+                          a.has_price_alert
+                            ? `<span title="Harga beli Stock In lebih tinggi dari Harga Standar HPP" class="inline-block px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[10px] font-sans font-bold">⚠ Beli Naik</span>`
+                            : ''
                         }
                       </div>
                     </td>` : ''}
@@ -328,11 +352,16 @@ export async function renderMasterSectionView(container, section = 'products') {
     } else if (section === 'raw_materials') {
       const resp = await apiFetch('/api/master/raw-materials');
       const items = resp.raw_materials || [];
+      const fmtUnitPrice = (val) => {
+        const num = Number(val) || 0;
+        const hasFrac = num < 100 && Math.abs(num - Math.round(num)) > 0.001;
+        return `Rp ${num.toLocaleString('id-ID', { minimumFractionDigits: hasFrac ? 2 : 0, maximumFractionDigits: 2 })}`;
+      };
       body.innerHTML = `
         <div class="overflow-x-auto">
           <table id="masterRawMaterialsTable" class="w-full text-left border-collapse">
             <thead><tr class="bg-[#F3ECE1] border-b border-[#E5DACB] text-[11px] font-bold text-[#6E5849] uppercase">
-              <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Bahan</th><th class="py-3 px-3">Satuan</th><th class="py-3 px-3 text-right">Stok</th><th class="py-3 px-3 text-right">Min Stok</th><th class="py-3 px-3 text-right">Harga Beli Terakhir</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
+              <th class="py-3 pl-5 pr-3">Kode</th><th class="py-3 px-3">Nama Bahan</th><th class="py-3 px-3">Satuan</th><th class="py-3 px-3 text-right">Stok</th><th class="py-3 px-3 text-right">Min Stok</th><th class="py-3 px-3 text-right">Harga Standar HPP</th><th class="py-3 px-3 text-right">Harga Beli Aktual</th><th class="py-3 pl-3 pr-5 text-right">Action</th>
             </tr></thead>
             <tbody class="divide-y divide-[#E5DACB]/60 text-xs">
               ${items
@@ -343,7 +372,11 @@ export async function renderMasterSectionView(container, section = 'products') {
                     <td class="py-3 px-3">${escapeHtml(r.unit)}</td>
                     <td class="py-3 px-3 text-right font-finance font-bold" data-order="${Number(r.current_stock) || 0}">${r.current_stock}</td>
                     <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.min_stock) || 0}">${r.min_stock}</td>
-                    <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.last_buy_price) || 0}">${formatRupiah(r.last_buy_price)}</td>
+                    <td class="py-3 px-3 text-right font-finance font-bold text-[#3E2415]" data-order="${Number(r.standard_cost) || 0}">${fmtUnitPrice(r.standard_cost)}</td>
+                    <td class="py-3 px-3 text-right font-finance" data-order="${Number(r.last_buy_price) || 0}">
+                      <span class="${r.is_actual_higher ? 'text-[#B45309] font-bold' : 'text-[#6E5849]'}">${fmtUnitPrice(r.last_buy_price)}</span>
+                      ${r.is_actual_higher ? `<span class="ml-1 inline-block px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[9.5px] font-sans font-bold">↑ Naik</span>` : ''}
+                    </td>
                     <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap space-x-1">
                       ${
                         canUpdate || canDelete
@@ -580,14 +613,20 @@ function openProductModal(product, categories, onDone) {
 
       ${
         showHpp
-          ? `<div class="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB]">
-               <div>
-                 <label class="block font-bold text-[#3E2415] mb-1">Harga HPP (Modal) *</label>
-                 <input id="mpHppInput" name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${product?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+          ? `<div class="p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2.5">
+               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                 <div>
+                   <label class="block font-bold text-[#3E2415] mb-1">Harga HPP Dasar (Modal) *</label>
+                   <input id="mpHppInput" name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${product?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+                 </div>
+                 <div>
+                   <label class="block font-bold text-[#3E2415] mb-1">Buffer HPP (% Up) <span class="font-normal text-[#6E5849]">(Opsional)</span></label>
+                   <input id="mpBufferInput" name="hpp_buffer_pct" type="number" step="0.1" min="0" max="100" value="${product?.hpp_buffer_pct ?? ''}" placeholder="Default global (${store.settings?.default_hpp_buffer_pct ?? 0}%)" class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+                 </div>
                </div>
-               <div class="flex flex-col justify-center">
-                 <span class="text-[11px] text-[#6E5849]">Estimasi Margin Kotor:</span>
-                 <span id="mpMarginPreview" class="font-finance font-bold text-sm text-[#15803D] mt-0.5">-</span>
+               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#E5DACB]/70">
+                 <span class="text-[#6E5849]">Margin Kotor: <strong id="mpMarginPreview" class="font-finance text-[#15803D]">-</strong></span>
+                 <span id="mpSafeMarginWrap" class="text-[#6E5849] hidden">Acuan +Buffer: <strong id="mpSafeMarginPreview" class="font-finance text-[#92400E]">-</strong></span>
                </div>
              </div>`
           : ''
@@ -625,18 +664,35 @@ function openProductModal(product, categories, onDone) {
   const updateMargin = () => {
     const hppEl = document.getElementById('mpHppInput');
     const prEl = document.getElementById('mpPriceInput');
+    const bufEl = document.getElementById('mpBufferInput');
     const mEl = document.getElementById('mpMarginPreview');
+    const safeWrap = document.getElementById('mpSafeMarginWrap');
+    const safeEl = document.getElementById('mpSafeMarginPreview');
     if (hppEl && prEl && mEl) {
       const p = getNumericValue(prEl, 0);
       const h = getNumericValue(hppEl, 0);
       const mg = p - h;
       const pct = p > 0 ? ((mg / p) * 100).toFixed(1) : '0.0';
       mEl.textContent = `${formatRupiah(mg)} (${pct}%)`;
+      if (bufEl && safeWrap && safeEl) {
+        const rawBuf = bufEl.value.trim();
+        const effBuf = rawBuf === '' ? Number(store.settings?.default_hpp_buffer_pct || 0) : Math.max(0, Number(rawBuf) || 0);
+        if (effBuf > 0) {
+          const hBuf = h * (1 + effBuf / 100);
+          const sMg = p - hBuf;
+          const sPct = p > 0 ? ((sMg / p) * 100).toFixed(1) : '0.0';
+          safeEl.textContent = `HPP ${formatRupiah(hBuf)} · Margin ${formatRupiah(sMg)} (${sPct}%)`;
+          safeWrap.classList.remove('hidden');
+        } else {
+          safeWrap.classList.add('hidden');
+        }
+      }
     }
   };
   updateMargin();
   document.getElementById('mpPriceInput')?.addEventListener('input', updateMargin);
   document.getElementById('mpHppInput')?.addEventListener('input', updateMargin);
+  document.getElementById('mpBufferInput')?.addEventListener('input', updateMargin);
 
   document.getElementById('mpImageInput')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -666,6 +722,7 @@ function openProductModal(product, categories, onDone) {
       fd.append('category_id', f.category_id.value);
       fd.append('price', String(getNumericValue(f.price, 0)));
       if (showHpp && f.hpp_price) fd.append('hpp_price', String(getNumericValue(f.hpp_price, 0)));
+      if (showHpp && f.hpp_buffer_pct) fd.append('hpp_buffer_pct', f.hpp_buffer_pct.value.trim());
       fd.append('has_variants', f.has_variants.checked ? '1' : '0');
       fd.append('is_available', f.is_available.checked ? '1' : '0');
       if (compressedFile) fd.append('image', compressedFile);
@@ -725,8 +782,9 @@ function openAddonModal(item, onDone) {
     </div>
     <form id="mAddonForm" class="p-6 space-y-3 text-xs">
       <div><label class="block font-bold mb-1">Nama Add-On *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div class="grid ${showHpp ? 'grid-cols-2' : 'grid-cols-1'} gap-3">
-        ${showHpp ? `<div><label class="block font-bold mb-1">Harga HPP Tambahan</label><input name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
+      <div class="grid ${showHpp ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1'} gap-3">
+        ${showHpp ? `<div><label class="block font-bold mb-1">Harga HPP Dasar</label><input name="hpp_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.hpp_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
+        ${showHpp ? `<div><label class="block font-bold mb-1">Buffer HPP (% Up)</label><input name="hpp_buffer_pct" type="number" step="0.1" min="0" max="100" value="${item?.hpp_buffer_pct ?? ''}" placeholder="Default (${store.settings?.default_hpp_buffer_pct ?? 0}%)" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
         <div><label class="block font-bold mb-1">Harga Jual Tambahan</label><input name="sell_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.sell_price ?? 0}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
       </div>
       <label class="inline-flex items-center gap-2 font-semibold"><input name="is_active" type="checkbox" ${item ? (item.is_active ? 'checked' : '') : 'checked'} class="accent-[#B87A3D]" /> Aktif</label>
@@ -741,6 +799,10 @@ function openAddonModal(item, onDone) {
       is_active: f.is_active.checked,
     };
     if (showHpp && f.hpp_price) payload.hpp_price = getNumericValue(f.hpp_price, 0);
+    if (showHpp && f.hpp_buffer_pct) {
+      const rawBuf = f.hpp_buffer_pct.value.trim();
+      payload.hpp_buffer_pct = rawBuf === '' ? null : Number(rawBuf);
+    }
     await withSubmitGuard(f, async () => {
       try {
         await apiFetch(item ? `/api/master/addons/${item.id}` : '/api/master/addons', {
@@ -769,10 +831,23 @@ function openRawMaterialModal(item, onDone) {
         <div><label class="block font-bold mb-1">Satuan *</label><select name="unit" required class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]">${renderUnitOptions(item?.unit || 'gram')}</select></div>
       </div>
       <div><label class="block font-bold mb-1">Nama Bahan Baku *</label><input name="name" required value="${escapeHtml(item?.name || '')}" class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" /></div>
-      <div class="grid grid-cols-3 gap-2">
+      <div class="grid grid-cols-2 gap-3">
         ${!item ? `<div><label class="block font-bold mb-1">Stok Awal</label><input name="current_stock" type="text" inputmode="decimal" data-an="qty" value="0" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>` : ''}
-        <div><label class="block font-bold mb-1">Batas Min *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
-        <div><label class="block font-bold mb-1">Harga Beli *</label><input name="last_buy_price" type="text" inputmode="decimal" data-an="currency" required value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+        <div><label class="block font-bold mb-1">Batas Min Stok *</label><input name="min_stock" type="text" inputmode="decimal" data-an="qty" required value="${item?.min_stock ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] font-finance" /></div>
+      </div>
+      <div class="p-3 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-[#3E2415] mb-1">Harga Standar HPP / Satuan *</label>
+            <input name="standard_cost" type="number" step="0.01" min="0" required value="${item?.standard_cost ?? item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold" />
+            <p class="text-[10px] text-[#6E5849] mt-0.5">Dipakai untuk kalkulasi HPP Resep.</p>
+          </div>
+          <div>
+            <label class="block font-bold text-[#6E5849] mb-1">Harga Beli Aktual (Stock In)</label>
+            <input name="last_buy_price" type="number" step="0.01" min="0" value="${item?.last_buy_price ?? 0}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance" />
+            <p class="text-[10px] text-[#6E5849] mt-0.5">Otomatis ter-update dari nota Stock In.</p>
+          </div>
+        </div>
       </div>
       <div class="flex justify-end gap-2 pt-2"><button type="button" onclick="window.KlassiekApp.closeModal()" class="px-4 py-2 rounded-xl border border-[#E5DACB]">Batal</button><button type="submit" class="px-4 py-2 rounded-xl bg-[#3E2415] text-white font-semibold">Simpan</button></div>
     </form>`);
@@ -784,7 +859,8 @@ function openRawMaterialModal(item, onDone) {
       name: f.name.value.trim(),
       unit: f.unit.value.trim(),
       min_stock: getNumericValue(f.min_stock, 0),
-      last_buy_price: getNumericValue(f.last_buy_price, 0),
+      standard_cost: Number(f.standard_cost.value) || 0,
+      last_buy_price: Number(f.last_buy_price.value) || 0,
     };
     if (!item && f.current_stock) payload.current_stock = getNumericValue(f.current_stock, 0);
     await withSubmitGuard(f, async () => {
@@ -977,14 +1053,30 @@ async function openRecipeModal(ownerType, item, onDone) {
   }
 
   const sellPrice = Number(recipeData?.sell_price ?? (ownerType === 'product' ? item.price : item.sell_price) ?? 0);
-  const rows = (recipeData?.items || []).map((r) => ({
-    raw_material_id: String(r.raw_material_id),
-    qty: String(r.qty),
-    unit: r.unit,
-    variant_temperature: r.variant_temperature || 'all',
-  }));
+  const defaultBufferPct = Number(recipeData?.default_hpp_buffer_pct ?? store.settings?.default_hpp_buffer_pct ?? 0);
+  let customBufferPct = recipeData?.hpp_buffer_pct !== null && recipeData?.hpp_buffer_pct !== undefined
+    ? String(recipeData.hpp_buffer_pct)
+    : '';
 
-  const matMap = new Map(materials.map((m) => [String(m.id), m]));
+  const matMap = new Map(materials.map((m) => [String(m.id), { ...m }]));
+
+  const rows = (recipeData?.items || []).map((r) => {
+    const mat = matMap.get(String(r.raw_material_id));
+    const stdCost = r.standard_cost !== undefined ? Number(r.standard_cost) : Number(mat?.standard_cost ?? mat?.last_buy_price ?? 0);
+    return {
+      raw_material_id: String(r.raw_material_id),
+      qty: String(r.qty),
+      unit: r.unit,
+      variant_temperature: r.variant_temperature || 'all',
+      standard_cost: String(stdCost),
+    };
+  });
+
+  const fmtUnitPrice = (val) => {
+    const num = Number(val) || 0;
+    const hasFrac = num < 100 && Math.abs(num - Math.round(num)) > 0.001;
+    return `Rp ${num.toLocaleString('id-ID', { minimumFractionDigits: hasFrac ? 2 : 0, maximumFractionDigits: 2 })}`;
+  };
 
   openModal(
     `
@@ -992,43 +1084,86 @@ async function openRecipeModal(ownerType, item, onDone) {
       <div>
         <h3 class="font-bold text-base text-[#3E2415] flex items-center gap-2">
           <i data-lucide="flask-conical" class="w-4 h-4 text-[#B87A3D]"></i>
-          Atur Resep ${ownerLabel} — ${escapeHtml(item.name)}
+          Atur Resep & HPP ${ownerLabel} — ${escapeHtml(item.name)}
         </h3>
         <p class="text-[11px] text-[#6E5849] mt-0.5">
           Harga Jual: <strong class="font-finance text-[#3E2415]">${formatRupiah(sellPrice)}</strong> ·
-          HPP Saat Ini: <strong class="font-finance text-[#3E2415]">${formatRupiah(recipeData?.current_hpp_price || 0)}</strong>
+          HPP Dasar Saat Ini: <strong class="font-finance text-[#3E2415]">${formatRupiah(recipeData?.current_hpp_price || 0)}</strong>
         </p>
       </div>
       <button onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl hover:bg-white/60"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
 
     <form id="mRecipeForm" class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+      <!-- Buffer Pengaman HPP Bar -->
+      <div class="p-3 rounded-2xl bg-[#FEF9EC] border border-[#F3D79B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <p class="font-bold text-[#92400E] flex items-center gap-1.5">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            Buffer Pengaman HPP (% Up)
+          </p>
+          <p class="text-[10.5px] text-[#6E5849]">
+            Untuk acuan harga jual & margin aman. <strong>Laba Rugi & POS tetap mencatat HPP Dasar</strong>.
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <input id="recipeBufferInput" type="number" step="0.1" min="0" max="100" value="${escapeHtml(customBufferPct)}" placeholder="Default (${defaultBufferPct}%)" class="w-32 px-2.5 py-1.5 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold text-right text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+          <span id="recipeBufferBadge" class="px-2 py-1 rounded-lg bg-[#FEF3C7] text-[#92400E] font-finance font-bold text-[11px] whitespace-nowrap">Aktif: 0%</span>
+        </div>
+      </div>
+
       <!-- Real-time HPP & Margin Preview -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB]">
-          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Estimasi HPP · Varian Hot / Default</p>
-          <div class="flex items-baseline justify-between mt-1">
-            <span id="recipeHppHot" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB] space-y-1.5">
+          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Varian Hot / Default</p>
+          <div class="flex items-baseline justify-between">
+            <div>
+              <span class="text-[10px] text-[#6E5849] block">HPP Dasar (Laba Rugi)</span>
+              <span id="recipeHppHot" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+            </div>
             <span id="recipeMarginHot" class="font-finance font-bold text-[11px] text-[#15803D]">Margin Rp 0 (0%)</span>
           </div>
+          <div id="recipeBufHotRow" class="pt-1.5 border-t border-[#E5DACB]/70 flex items-baseline justify-between text-[11px]">
+            <span class="text-[#92400E] font-semibold">HPP Pengaman (<span data-buf-pct-lbl>0%</span>): <strong id="recipeHppBufHot" class="font-finance">Rp 0</strong></span>
+            <span id="recipeSafeMarginHot" class="font-finance font-bold text-[#92400E]">Aman Rp 0</span>
+          </div>
+          <div id="recipeActualHotRow" class="text-[10.5px] text-[#6E5849] flex justify-between">
+            <span>Estimasi Aktual (Stock In):</span>
+            <strong id="recipeActualHot" class="font-finance">Rp 0</strong>
+          </div>
         </div>
-        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB]">
-          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Estimasi HPP · Varian Ice</p>
-          <div class="flex items-baseline justify-between mt-1">
-            <span id="recipeHppIce" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+
+        <div class="p-3.5 rounded-2xl bg-[#FAF6F0] border border-[#E5DACB] space-y-1.5">
+          <p class="text-[10.5px] font-bold text-[#6E5849] uppercase tracking-wider">Varian Ice</p>
+          <div class="flex items-baseline justify-between">
+            <div>
+              <span class="text-[10px] text-[#6E5849] block">HPP Dasar (Laba Rugi)</span>
+              <span id="recipeHppIce" class="font-finance font-bold text-lg text-[#3E2415]">Rp 0</span>
+            </div>
             <span id="recipeMarginIce" class="font-finance font-bold text-[11px] text-[#15803D]">Margin Rp 0 (0%)</span>
+          </div>
+          <div id="recipeBufIceRow" class="pt-1.5 border-t border-[#E5DACB]/70 flex items-baseline justify-between text-[11px]">
+            <span class="text-[#92400E] font-semibold">HPP Pengaman (<span data-buf-pct-lbl>0%</span>): <strong id="recipeHppBufIce" class="font-finance">Rp 0</strong></span>
+            <span id="recipeSafeMarginIce" class="font-finance font-bold text-[#92400E]">Aman Rp 0</span>
+          </div>
+          <div id="recipeActualIceRow" class="text-[10.5px] text-[#6E5849] flex justify-between">
+            <span>Estimasi Aktual (Stock In):</span>
+            <strong id="recipeActualIce" class="font-finance">Rp 0</strong>
           </div>
         </div>
       </div>
 
       <div class="flex items-center justify-between">
-        <p class="font-bold text-[#3E2415]">Komposisi Bahan Baku</p>
-        <button type="button" id="recipeAddRowBtn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold">
+        <div>
+          <p class="font-bold text-[#3E2415]">Komposisi Bahan Baku & Harga Standar HPP</p>
+          <p class="text-[10.5px] text-[#6E5849]">Ubah Harga Standar langsung di sini (tersimpan terpusat untuk semua resep berbahan sama).</p>
+        </div>
+        <button type="button" id="recipeAddRowBtn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3ECE1] hover:bg-[#E5DACB] text-[#3E2415] font-semibold shrink-0">
           <i data-lucide="plus" class="w-3.5 h-3.5 text-[#B87A3D]"></i> Tambah Bahan
         </button>
       </div>
 
-      <div id="recipeRowsContainer" class="space-y-2 max-h-[300px] overflow-y-auto pr-1"></div>
+      <div id="recipeRowsContainer" class="space-y-2.5 max-h-[320px] overflow-y-auto pr-1"></div>
 
       <div id="recipeEmptyHint" class="hidden p-4 rounded-xl bg-[#FAF6F0] border border-dashed border-[#E5DACB] text-center text-[#6E5849]">
         Belum ada bahan baku di resep ini. Jika disimpan kosong, ${ownerLabel.toLowerCase()} akan memakai <strong>HPP manual</strong> dan <strong>tidak memotong stok otomatis</strong> saat transaksi POS.
@@ -1036,7 +1171,7 @@ async function openRecipeModal(ownerType, item, onDone) {
 
       <p class="text-[11px] text-[#6E5849] leading-relaxed">
         Konversi satuan otomatis didukung untuk <code class="font-finance">kg ↔ gram</code> dan <code class="font-finance">liter ↔ ml</code>.
-        Nilai HPP dihitung berdasarkan <code class="font-finance">last_buy_price</code> terbaru dan otomatis ter-update saat ada pembelian baru.
+        Pembelian Stock In baru hanya memperbarui <em>info pembanding</em> dan <strong>tidak menimpa</strong> Harga Standar HPP secara otomatis.
       </p>
 
       <div class="flex justify-end gap-2 pt-3 border-t border-[#E5DACB]">
@@ -1045,41 +1180,77 @@ async function openRecipeModal(ownerType, item, onDone) {
       </div>
     </form>
   `,
-    'max-w-3xl'
+    'max-w-4xl'
   );
 
   const rowsContainer = document.getElementById('recipeRowsContainer');
   const emptyHint = document.getElementById('recipeEmptyHint');
+  const bufferInput = document.getElementById('recipeBufferInput');
+
+  const getEffectiveBufferPct = () => {
+    const raw = (bufferInput?.value ?? customBufferPct).trim();
+    if (raw === '') return defaultBufferPct;
+    return Math.min(100, Math.max(0, Number(raw) || 0));
+  };
 
   function updateSummary() {
     const hasRows = rows.length > 0;
     emptyHint?.classList.toggle('hidden', hasRows);
 
+    const effBuf = getEffectiveBufferPct();
+    const bufBadge = document.getElementById('recipeBufferBadge');
+    if (bufBadge) {
+      const isGlobal = (bufferInput?.value ?? '').trim() === '';
+      bufBadge.textContent = isGlobal ? `Global: +${effBuf}%` : `Khusus: +${effBuf}%`;
+    }
+    document.querySelectorAll('[data-buf-pct-lbl]').forEach((el) => {
+      el.textContent = `+${effBuf}%`;
+    });
+
     let hotTotal = 0;
     let iceTotal = 0;
+    let hotActual = 0;
+    let iceActual = 0;
 
     rows.forEach((row, idx) => {
       const mat = matMap.get(String(row.raw_material_id));
       const qtyNum = Math.max(0, Number(row.qty) || 0);
+      const stdPrice = Math.max(0, Number(row.standard_cost) || 0);
       let estCost = 0;
+      let actCost = 0;
       if (mat && qtyNum > 0) {
         const qtyStock = convertRecipeQty(qtyNum, row.unit, mat.unit);
-        estCost = qtyStock * Number(mat.last_buy_price || 0);
+        estCost = qtyStock * stdPrice;
+        actCost = qtyStock * Number(mat.last_buy_price || 0);
       }
 
       const costEl = rowsContainer?.querySelector(`[data-row-cost="${idx}"]`);
       if (costEl) costEl.textContent = formatRupiah(estCost);
 
-      if (row.variant_temperature === 'all' || row.variant_temperature === 'hot') hotTotal += estCost;
-      if (row.variant_temperature === 'all' || row.variant_temperature === 'ice') iceTotal += estCost;
+      if (row.variant_temperature === 'all' || row.variant_temperature === 'hot') {
+        hotTotal += estCost;
+        hotActual += actCost;
+      }
+      if (row.variant_temperature === 'all' || row.variant_temperature === 'ice') {
+        iceTotal += estCost;
+        iceActual += actCost;
+      }
     });
 
     const hotDisplay = hasRows ? hotTotal : Number(recipeData?.current_hpp_price || 0);
     const iceDisplay = hasRows ? iceTotal : Number(recipeData?.current_hpp_price || 0);
+    const hotBuffered = hotDisplay * (1 + effBuf / 100);
+    const iceBuffered = iceDisplay * (1 + effBuf / 100);
+
     const hotMargin = sellPrice - hotDisplay;
     const iceMargin = sellPrice - iceDisplay;
     const hotPct = sellPrice > 0 ? ((hotMargin / sellPrice) * 100).toFixed(1) : '0.0';
     const icePct = sellPrice > 0 ? ((iceMargin / sellPrice) * 100).toFixed(1) : '0.0';
+
+    const hotSafeMargin = sellPrice - hotBuffered;
+    const iceSafeMargin = sellPrice - iceBuffered;
+    const hotSafePct = sellPrice > 0 ? ((hotSafeMargin / sellPrice) * 100).toFixed(1) : '0.0';
+    const iceSafePct = sellPrice > 0 ? ((iceSafeMargin / sellPrice) * 100).toFixed(1) : '0.0';
 
     const hppHotEl = document.getElementById('recipeHppHot');
     const hppIceEl = document.getElementById('recipeHppIce');
@@ -1094,6 +1265,32 @@ async function openRecipeModal(ownerType, item, onDone) {
     if (mIceEl) {
       mIceEl.textContent = `Margin ${formatRupiah(iceMargin)} (${icePct}%)`;
       mIceEl.className = `font-finance font-bold text-[11px] ${iceMargin >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`;
+    }
+
+    const bufHotEl = document.getElementById('recipeHppBufHot');
+    const bufIceEl = document.getElementById('recipeHppBufIce');
+    const sHotEl = document.getElementById('recipeSafeMarginHot');
+    const sIceEl = document.getElementById('recipeSafeMarginIce');
+    if (bufHotEl) bufHotEl.textContent = formatRupiah(hotBuffered);
+    if (bufIceEl) bufIceEl.textContent = formatRupiah(iceBuffered);
+    if (sHotEl) {
+      sHotEl.textContent = `Aman ${formatRupiah(hotSafeMargin)} (${hotSafePct}%)`;
+      sHotEl.className = `font-finance font-bold ${hotSafeMargin >= 0 ? 'text-[#92400E]' : 'text-[#B91C1C]'}`;
+    }
+    if (sIceEl) {
+      sIceEl.textContent = `Aman ${formatRupiah(iceSafeMargin)} (${iceSafePct}%)`;
+      sIceEl.className = `font-finance font-bold ${iceSafeMargin >= 0 ? 'text-[#92400E]' : 'text-[#B91C1C]'}`;
+    }
+
+    const actHotEl = document.getElementById('recipeActualHot');
+    const actIceEl = document.getElementById('recipeActualIce');
+    if (actHotEl) {
+      actHotEl.textContent = hasRows ? formatRupiah(hotActual) : '-';
+      actHotEl.className = `font-finance ${hasRows && hotActual > hotBuffered + 0.01 ? 'text-[#B91C1C]' : hasRows && hotActual > hotDisplay + 0.01 ? 'text-[#B45309]' : 'text-[#3E2415]'}`;
+    }
+    if (actIceEl) {
+      actIceEl.textContent = hasRows ? formatRupiah(iceActual) : '-';
+      actIceEl.className = `font-finance ${hasRows && iceActual > iceBuffered + 0.01 ? 'text-[#B91C1C]' : hasRows && iceActual > iceDisplay + 0.01 ? 'text-[#B45309]' : 'text-[#3E2415]'}`;
     }
   }
 
@@ -1112,45 +1309,74 @@ async function openRecipeModal(ownerType, item, onDone) {
         if (!compatUnits.includes(row.unit) && compatUnits.length > 0) {
           row.unit = compatUnits[0];
         }
+        const stdVal = Number(row.standard_cost) || 0;
+        const lastBuy = Number(selectedMat?.last_buy_price || 0);
+        const isActualHigher = lastBuy > stdVal + 0.0001;
+        const isActualDiff = Math.abs(lastBuy - stdVal) > 0.0001 && lastBuy > 0;
+        const diffPct = stdVal > 0 && isActualHigher ? (((lastBuy - stdVal) / stdVal) * 100).toFixed(1) : null;
 
         return `
-          <div class="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-[#FAF6F0] border border-[#E5DACB]" data-row-idx="${idx}">
-            <div class="col-span-12 sm:col-span-4">
-              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Bahan Baku</label>
-              <select data-field="raw_material_id" data-idx="${idx}" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
-                ${materials
-                  .map(
-                    (m) =>
-                      `<option value="${m.id}" ${String(m.id) === String(row.raw_material_id) ? 'selected' : ''}>${escapeHtml(m.name)} (${escapeHtml(m.unit)})</option>`
-                  )
-                  .join('')}
-              </select>
+          <div class="p-3 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] space-y-2" data-row-idx="${idx}">
+            <div class="grid grid-cols-12 gap-2 items-center">
+              <div class="col-span-12 sm:col-span-4">
+                <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Bahan Baku</label>
+                <select data-field="raw_material_id" data-idx="${idx}" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                  ${materials
+                    .map(
+                      (m) =>
+                        `<option value="${m.id}" ${String(m.id) === String(row.raw_material_id) ? 'selected' : ''}>${escapeHtml(m.name)} (${escapeHtml(m.unit)})</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="col-span-4 sm:col-span-2">
+                <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Qty</label>
+                <input data-field="qty" data-idx="${idx}" type="number" step="0.001" min="0.001" required value="${escapeHtml(row.qty)}" placeholder="Qty" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance text-xs text-right outline-none" />
+              </div>
+              <div class="col-span-4 sm:col-span-2">
+                <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Satuan</label>
+                <select data-field="unit" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                  ${compatUnits.map((u) => `<option value="${escapeHtml(u)}" ${row.unit === u ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="col-span-4 sm:col-span-2">
+                <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Varian</label>
+                <select data-field="variant_temperature" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
+                  <option value="all" ${row.variant_temperature === 'all' ? 'selected' : ''}>Semua</option>
+                  <option value="hot" ${row.variant_temperature === 'hot' ? 'selected' : ''}>Hot saja</option>
+                  <option value="ice" ${row.variant_temperature === 'ice' ? 'selected' : ''}>Ice saja</option>
+                </select>
+              </div>
+              <div class="col-span-10 sm:col-span-1 text-right">
+                <span data-row-cost="${idx}" class="font-finance font-bold text-[11px] text-[#3E2415] whitespace-nowrap">Rp 0</span>
+              </div>
+              <div class="col-span-2 sm:col-span-1 text-right">
+                <button type="button" data-remove-idx="${idx}" class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FEE2E2]" title="Hapus Bahan">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
             </div>
-            <div class="col-span-4 sm:col-span-2">
-              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Qty</label>
-              <input data-field="qty" data-idx="${idx}" type="number" step="0.001" min="0.001" required value="${escapeHtml(row.qty)}" placeholder="Qty" class="w-full px-2.5 py-2 rounded-lg bg-white border border-[#E5DACB] font-finance text-xs text-right outline-none" />
-            </div>
-            <div class="col-span-4 sm:col-span-2">
-              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Satuan</label>
-              <select data-field="unit" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
-                ${compatUnits.map((u) => `<option value="${escapeHtml(u)}" ${row.unit === u ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="col-span-4 sm:col-span-2">
-              <label class="block text-[10px] font-bold text-[#6E5849] mb-0.5 sm:hidden">Varian</label>
-              <select data-field="variant_temperature" data-idx="${idx}" class="w-full px-2 py-2 rounded-lg bg-white border border-[#E5DACB] text-xs font-semibold text-[#3E2415] outline-none">
-                <option value="all" ${row.variant_temperature === 'all' ? 'selected' : ''}>Semua</option>
-                <option value="hot" ${row.variant_temperature === 'hot' ? 'selected' : ''}>Hot saja</option>
-                <option value="ice" ${row.variant_temperature === 'ice' ? 'selected' : ''}>Ice saja</option>
-              </select>
-            </div>
-            <div class="col-span-10 sm:col-span-1 text-right">
-              <span data-row-cost="${idx}" class="font-finance font-bold text-[11px] text-[#3E2415] whitespace-nowrap">Rp 0</span>
-            </div>
-            <div class="col-span-2 sm:col-span-1 text-right">
-              <button type="button" data-remove-idx="${idx}" class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FEE2E2]" title="Hapus Bahan">
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              </button>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5DACB]/60 text-[11px]">
+              <div class="flex items-center gap-2">
+                <label class="text-[#6E5849] font-semibold whitespace-nowrap">Harga Standar / ${escapeHtml(selectedMat?.unit || '-')}:</label>
+                <input data-field="standard_cost" data-idx="${idx}" type="number" step="0.01" min="0" required value="${escapeHtml(row.standard_cost)}" class="w-28 px-2 py-1 rounded-lg bg-white border border-[#E5DACB] font-finance font-bold text-right text-xs text-[#3E2415] outline-none focus:border-[#B87A3D]" />
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[#6E5849]">
+                  Stock In terakhir: <strong class="font-finance ${isActualHigher ? 'text-[#B45309]' : 'text-[#3E2415]'}">${fmtUnitPrice(lastBuy)} / ${escapeHtml(selectedMat?.unit || '-')}</strong>
+                </span>
+                ${
+                  isActualHigher
+                    ? `<span class="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold">⚠ ${diffPct ? `+${diffPct}%` : 'Lebih tinggi'}</span>`
+                    : ''
+                }
+                ${
+                  isActualDiff
+                    ? `<button type="button" data-adopt-idx="${idx}" class="px-2 py-0.5 rounded-md bg-[#F3ECE1] hover:bg-[#B87A3D] hover:text-white text-[#3E2415] font-semibold text-[10.5px] transition-colors">Pakai Harga Beli</button>`
+                    : ''
+                }
+              </div>
             </div>
           </div>
         `;
@@ -1160,6 +1386,11 @@ async function openRecipeModal(ownerType, item, onDone) {
     refreshIcons();
     updateSummary();
   }
+
+  bufferInput?.addEventListener('input', () => {
+    customBufferPct = bufferInput.value;
+    updateSummary();
+  });
 
   document.getElementById('recipeAddRowBtn')?.addEventListener('click', () => {
     if (materials.length === 0) {
@@ -1173,6 +1404,7 @@ async function openRecipeModal(ownerType, item, onDone) {
       qty: '1',
       unit: compat[0],
       variant_temperature: 'all',
+      standard_cost: String(Number(firstMat.standard_cost ?? firstMat.last_buy_price ?? 0)),
     });
     renderRows();
   });
@@ -1188,7 +1420,18 @@ async function openRecipeModal(ownerType, item, onDone) {
       const mat = matMap.get(String(el.value));
       if (mat) {
         rows[idx].unit = getCompatibleRecipeUnits(mat.unit)[0];
+        rows[idx].standard_cost = String(Number(mat.standard_cost ?? mat.last_buy_price ?? 0));
       }
+      renderRows();
+    } else if (field === 'standard_cost') {
+      const matId = rows[idx].raw_material_id;
+      const mat = matMap.get(String(matId));
+      if (mat) mat.standard_cost = Number(el.value) || 0;
+      rows.forEach((r) => {
+        if (String(r.raw_material_id) === String(matId)) {
+          r.standard_cost = el.value;
+        }
+      });
       renderRows();
     } else {
       updateSummary();
@@ -1199,13 +1442,43 @@ async function openRecipeModal(ownerType, item, onDone) {
     const el = e.target;
     const idx = el.dataset.idx;
     const field = el.dataset.field;
-    if (idx !== undefined && field === 'qty' && rows[idx]) {
+    if (idx === undefined || !rows[idx]) return;
+    if (field === 'qty') {
       rows[idx].qty = el.value;
+      updateSummary();
+    } else if (field === 'standard_cost') {
+      const matId = rows[idx].raw_material_id;
+      rows[idx].standard_cost = el.value;
+      rows.forEach((r, otherIdx) => {
+        if (otherIdx !== Number(idx) && String(r.raw_material_id) === String(matId)) {
+          r.standard_cost = el.value;
+          const otherInput = rowsContainer.querySelector(`[data-field="standard_cost"][data-idx="${otherIdx}"]`);
+          if (otherInput) otherInput.value = el.value;
+        }
+      });
       updateSummary();
     }
   });
 
   rowsContainer?.addEventListener('click', (e) => {
+    const adoptBtn = e.target.closest('[data-adopt-idx]');
+    if (adoptBtn) {
+      const idx = Number(adoptBtn.dataset.adoptIdx);
+      const row = rows[idx];
+      const mat = row ? matMap.get(String(row.raw_material_id)) : null;
+      if (mat) {
+        const adopted = String(Number(mat.last_buy_price || 0));
+        mat.standard_cost = Number(mat.last_buy_price || 0);
+        rows.forEach((r) => {
+          if (String(r.raw_material_id) === String(row.raw_material_id)) {
+            r.standard_cost = adopted;
+          }
+        });
+        renderRows();
+      }
+      return;
+    }
+
     const rmBtn = e.target.closest('[data-remove-idx]');
     if (!rmBtn) return;
     const idx = Number(rmBtn.dataset.removeIdx);
@@ -1217,18 +1490,23 @@ async function openRecipeModal(ownerType, item, onDone) {
 
   document.getElementById('mRecipeForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const rawBuf = (bufferInput?.value ?? '').trim();
     const payloadItems = rows.map((r) => ({
       raw_material_id: Number(r.raw_material_id),
       qty: Number(r.qty),
       unit: r.unit,
       variant_temperature: r.variant_temperature || 'all',
+      standard_cost: Number(r.standard_cost) || 0,
     }));
 
     await withSubmitGuard(e.target, async () => {
       try {
         const resp = await apiFetch(endpoint, {
           method: 'PUT',
-          body: JSON.stringify({ items: payloadItems }),
+          body: JSON.stringify({
+            hpp_buffer_pct: rawBuf === '' ? null : Number(rawBuf),
+            items: payloadItems,
+          }),
         });
         showToast(resp.message || 'Resep disimpan.', 'success');
         closeModal();

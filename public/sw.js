@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'klassiek-pos-58a794857f';
+const CACHE_VERSION = 'klassiek-pos-7970bde2b3';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 

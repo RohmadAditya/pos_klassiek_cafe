@@ -92,7 +92,8 @@ class PurchaseController extends Controller
             'items' => ['required_if:expense_type,raw_material_stock', 'array'],
             'items.*.raw_material_id' => ['required_with:items', 'integer', 'exists:raw_materials,id'],
             'items.*.qty' => ['required_with:items', 'numeric', 'gt:0'],
-            'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
+            'items.*.subtotal' => ['nullable', 'numeric', 'min:0'],
+            'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $user = $request->user();
@@ -168,7 +169,8 @@ class PurchaseController extends Controller
             'items' => ['required_if:expense_type,raw_material_stock', 'array'],
             'items.*.raw_material_id' => ['required_with:items', 'integer', 'exists:raw_materials,id'],
             'items.*.qty' => ['required_with:items', 'numeric', 'gt:0'],
-            'items.*.unit_cost' => ['required_with:items', 'numeric', 'min:0'],
+            'items.*.subtotal' => ['nullable', 'numeric', 'min:0'],
+            'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $targetPerm = $validated['expense_type'] === 'raw_material_stock'

@@ -284,7 +284,7 @@ export async function renderSettingsView(container) {
             <div><label class="block font-bold mb-1">Password WiFi</label><input name="wifi_password" maxlength="100" value="${escapeHtml(settings.wifi_password || '')}" placeholder="Kosongkan jika tanpa password" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] disabled:opacity-60" /></div>
           </div>
 
-          <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label class="block font-bold mb-1">Modal Tetap Laci (Rp)</label>
               <input name="default_drawer_float" type="text" inputmode="decimal" data-an="currency" value="${escapeHtml(settings.default_drawer_float || '300000')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold disabled:opacity-60" />
@@ -293,7 +293,12 @@ export async function renderSettingsView(container) {
               <label class="block font-bold mb-1">Tarif Pajak PB1 (%)</label>
               <input name="pb1_rate" type="text" inputmode="decimal" data-an="decimal" data-an-max="50" value="${escapeHtml(settings.pb1_rate || '10')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold disabled:opacity-60" />
             </div>
-            <div class="flex flex-col justify-center gap-2 pt-3">
+            <div>
+              <label class="block font-bold mb-1">Default Buffer HPP (%)</label>
+              <input name="default_hpp_buffer_pct" type="text" inputmode="decimal" data-an="decimal" data-an-max="100" value="${escapeHtml(settings.default_hpp_buffer_pct ?? '0')}" ${canUpdateSettings ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl bg-white border border-[#E5DACB] font-finance font-bold disabled:opacity-60" />
+              <p class="text-[10px] text-[#6E5849] mt-0.5">Pengaman fluktuasi harga (acuan jual).</p>
+            </div>
+            <div class="flex flex-col justify-center gap-2 pt-2">
               <label class="inline-flex items-center gap-2 font-semibold"><input name="pb1_enabled" type="checkbox" ${settings.pb1_enabled === '1' ? 'checked' : ''} ${canUpdateSettings ? '' : 'disabled'} class="accent-[#B87A3D]" /> Aktifkan PB1</label>
               <label class="inline-flex items-center gap-2 font-semibold"><input name="auto_print" type="checkbox" ${settings.auto_print === '1' ? 'checked' : ''} ${canUpdateSettings ? '' : 'disabled'} class="accent-[#B87A3D]" /> Auto-Print</label>
             </div>
@@ -385,6 +390,7 @@ export async function renderSettingsView(container) {
             printer_mode: f.printer_mode.value,
             default_drawer_float: getNumericValue(f.default_drawer_float, 0),
             pb1_rate: getNumericValue(f.pb1_rate, 0),
+            default_hpp_buffer_pct: getNumericValue(f.default_hpp_buffer_pct, 0),
             pb1_enabled: f.pb1_enabled.checked,
             auto_print: f.auto_print.checked,
           }),

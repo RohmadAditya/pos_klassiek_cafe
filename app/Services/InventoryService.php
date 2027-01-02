@@ -84,11 +84,23 @@ class InventoryService
                 }
                 foreach ($items as $item) {
                     $qty = round((float) $item['qty'], 3);
-                    $unitCost = round((float) $item['unit_cost'], 2);
-                    if ($qty <= 0 || $unitCost < 0) {
-                        throw ValidationException::withMessages(['items' => ['Kuantitas dan harga beli harus valid.']]);
+                    if ($qty <= 0) {
+                        throw ValidationException::withMessages(['items' => ['Kuantitas pembelian harus lebih dari 0.']]);
                     }
-                    $subtotal = round($qty * $unitCost, 2);
+                    $hasSubtotal = array_key_exists('subtotal', $item) && $item['subtotal'] !== null && $item['subtotal'] !== '';
+                    if ($hasSubtotal) {
+                        $subtotal = round((float) $item['subtotal'], 2);
+                        if ($subtotal < 0) {
+                            throw ValidationException::withMessages(['items' => ['Harga beli tidak boleh negatif.']]);
+                        }
+                        $unitCost = round($subtotal / $qty, 4);
+                    } else {
+                        $unitCost = round((float) ($item['unit_cost'] ?? 0), 4);
+                        if ($unitCost < 0) {
+                            throw ValidationException::withMessages(['items' => ['Harga satuan tidak boleh negatif.']]);
+                        }
+                        $subtotal = round($qty * $unitCost, 2);
+                    }
                     $totalAmount += $subtotal;
                     $preparedItems[] = [
                         'raw_material_id' => $item['raw_material_id'],
@@ -133,8 +145,6 @@ class InventoryService
                         'current_stock' => $after,
                         'last_buy_price' => $item['unit_cost'],
                     ]);
-
-                    $this->recipes->syncHppByRawMaterial($material);
 
                     WarehouseMovement::create([
                         'raw_material_id' => $material->id,
@@ -520,11 +530,23 @@ class InventoryService
                 }
                 foreach ($items as $item) {
                     $qty = round((float) $item['qty'], 3);
-                    $unitCost = round((float) $item['unit_cost'], 2);
-                    if ($qty <= 0 || $unitCost < 0) {
-                        throw ValidationException::withMessages(['items' => ['Kuantitas dan harga beli harus valid.']]);
+                    if ($qty <= 0) {
+                        throw ValidationException::withMessages(['items' => ['Kuantitas pembelian harus lebih dari 0.']]);
                     }
-                    $subtotal = round($qty * $unitCost, 2);
+                    $hasSubtotal = array_key_exists('subtotal', $item) && $item['subtotal'] !== null && $item['subtotal'] !== '';
+                    if ($hasSubtotal) {
+                        $subtotal = round((float) $item['subtotal'], 2);
+                        if ($subtotal < 0) {
+                            throw ValidationException::withMessages(['items' => ['Harga beli tidak boleh negatif.']]);
+                        }
+                        $unitCost = round($subtotal / $qty, 4);
+                    } else {
+                        $unitCost = round((float) ($item['unit_cost'] ?? 0), 4);
+                        if ($unitCost < 0) {
+                            throw ValidationException::withMessages(['items' => ['Harga satuan tidak boleh negatif.']]);
+                        }
+                        $subtotal = round($qty * $unitCost, 2);
+                    }
                     $totalAmount += $subtotal;
                     $preparedItems[] = [
                         'raw_material_id' => $item['raw_material_id'],
@@ -563,8 +585,6 @@ class InventoryService
                         'current_stock' => $after,
                         'last_buy_price' => $item['unit_cost'],
                     ]);
-
-                    $this->recipes->syncHppByRawMaterial($material);
 
                     WarehouseMovement::create([
                         'raw_material_id' => $material->id,

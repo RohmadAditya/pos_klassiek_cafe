@@ -100,6 +100,7 @@ class MasterController extends Controller
             'sku' => ['required', 'string', 'max:64', 'unique:products,sku'],
             'name' => ['required', 'string', 'max:150'],
             'hpp_price' => [$canSeeHpp ? 'required' : 'nullable', 'numeric', 'min:0'],
+            'hpp_buffer_pct' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'price' => ['required', 'numeric', 'min:0'],
             'has_variants' => ['nullable', 'boolean'],
             'is_available' => ['nullable', 'boolean'],
@@ -121,6 +122,9 @@ class MasterController extends Controller
             'image_path' => $imagePath,
             'image_size_kb' => $imageSizeKb,
             'hpp_price' => $canSeeHpp ? round((float) ($validated['hpp_price'] ?? 0), 2) : 0.0,
+            'hpp_buffer_pct' => ($canSeeHpp && array_key_exists('hpp_buffer_pct', $validated) && $validated['hpp_buffer_pct'] !== null)
+                ? round((float) $validated['hpp_buffer_pct'], 2)
+                : null,
             'price' => round((float) $validated['price'], 2),
             'has_variants' => $request->boolean('has_variants', true),
             'is_available' => $request->boolean('is_available', true),
@@ -159,6 +163,7 @@ class MasterController extends Controller
 
         if ($canSeeHpp) {
             $rules['hpp_price'] = ['sometimes', 'numeric', 'min:0'];
+            $rules['hpp_buffer_pct'] = ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'];
         }
 
         $validated = $request->validate($rules);
@@ -193,6 +198,10 @@ class MasterController extends Controller
         }
         if ($canSeeHpp && isset($validated['hpp_price'])) {
             $product->hpp_price = round((float) $validated['hpp_price'], 2);
+        }
+        if ($canSeeHpp && $request->has('hpp_buffer_pct')) {
+            $rawBuf = $request->input('hpp_buffer_pct');
+            $product->hpp_buffer_pct = ($rawBuf === '' || $rawBuf === null) ? null : round((float) $rawBuf, 2);
         }
         if ($request->has('has_variants')) {
             $product->has_variants = $request->boolean('has_variants');
@@ -254,6 +263,7 @@ class MasterController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'hpp_price' => [$canSeeHpp ? 'required' : 'nullable', 'numeric', 'min:0'],
+            'hpp_buffer_pct' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'sell_price' => ['required', 'numeric', 'min:0'],
             'is_active' => ['boolean'],
         ]);
@@ -261,6 +271,9 @@ class MasterController extends Controller
         $addon = ProductAddon::create([
             'name' => $validated['name'],
             'hpp_price' => $canSeeHpp ? round((float) ($validated['hpp_price'] ?? 0), 2) : 0.0,
+            'hpp_buffer_pct' => ($canSeeHpp && array_key_exists('hpp_buffer_pct', $validated) && $validated['hpp_buffer_pct'] !== null)
+                ? round((float) $validated['hpp_buffer_pct'], 2)
+                : null,
             'sell_price' => round((float) $validated['sell_price'], 2),
             'is_active' => $request->boolean('is_active', true),
         ]);
@@ -278,6 +291,7 @@ class MasterController extends Controller
         ];
         if ($canSeeHpp) {
             $rules['hpp_price'] = ['required', 'numeric', 'min:0'];
+            $rules['hpp_buffer_pct'] = ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'];
         }
         $validated = $request->validate($rules);
 
@@ -288,6 +302,10 @@ class MasterController extends Controller
         ];
         if ($canSeeHpp && isset($validated['hpp_price'])) {
             $data['hpp_price'] = round((float) $validated['hpp_price'], 2);
+        }
+        if ($canSeeHpp && $request->has('hpp_buffer_pct')) {
+            $rawBuf = $request->input('hpp_buffer_pct');
+            $data['hpp_buffer_pct'] = ($rawBuf === '' || $rawBuf === null) ? null : round((float) $rawBuf, 2);
         }
         $addon->update($data);
 
@@ -312,16 +330,22 @@ class MasterController extends Controller
     public function productRecipeSave(Request $request, Product $product): JsonResponse
     {
         $validated = $request->validate([
+            'hpp_buffer_pct' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'items' => ['present', 'array'],
             'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
             'items.*.qty' => ['required', 'numeric', 'gt:0'],
             'items.*.unit' => ['required', 'string', 'max:32'],
             'items.*.variant_temperature' => ['nullable', 'in:all,hot,ice'],
             'items.*.notes' => ['nullable', 'string', 'max:200'],
+            'items.*.standard_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $oldHpp = (float) $product->hpp_price;
-        $summary = $this->recipes->saveRecipe($product, $validated['items']);
+        $hasBufferKey = $request->exists('hpp_buffer_pct');
+        $rawBuf = $request->input('hpp_buffer_pct');
+        $bufferVal = ($rawBuf === '' || $rawBuf === null) ? null : (float) $rawBuf;
+
+        $summary = $this->recipes->saveRecipe($product, $validated['items'], $hasBufferKey, $bufferVal);
         $product->refresh()->load(['category', 'recipeItems.rawMaterial']);
 
         $this->auditLog->record(
@@ -332,6 +356,7 @@ class MasterController extends Controller
             ['hpp_price' => $oldHpp],
             [
                 'hpp_price' => (float) $product->hpp_price,
+                'hpp_buffer_pct' => $product->hpp_buffer_pct,
                 'recipe_count' => $summary['recipe_count'],
                 'hpp_hot' => $summary['hpp_hot'],
                 'hpp_ice' => $summary['hpp_ice'],
@@ -357,16 +382,22 @@ class MasterController extends Controller
     public function addonRecipeSave(Request $request, ProductAddon $addon): JsonResponse
     {
         $validated = $request->validate([
+            'hpp_buffer_pct' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'items' => ['present', 'array'],
             'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
             'items.*.qty' => ['required', 'numeric', 'gt:0'],
             'items.*.unit' => ['required', 'string', 'max:32'],
             'items.*.variant_temperature' => ['nullable', 'in:all,hot,ice'],
             'items.*.notes' => ['nullable', 'string', 'max:200'],
+            'items.*.standard_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $oldHpp = (float) $addon->hpp_price;
-        $summary = $this->recipes->saveRecipe($addon, $validated['items']);
+        $hasBufferKey = $request->exists('hpp_buffer_pct');
+        $rawBuf = $request->input('hpp_buffer_pct');
+        $bufferVal = ($rawBuf === '' || $rawBuf === null) ? null : (float) $rawBuf;
+
+        $summary = $this->recipes->saveRecipe($addon, $validated['items'], $hasBufferKey, $bufferVal);
         $addon->refresh()->load('recipeItems.rawMaterial');
 
         $this->auditLog->record(
@@ -377,6 +408,7 @@ class MasterController extends Controller
             ['hpp_price' => $oldHpp],
             [
                 'hpp_price' => (float) $addon->hpp_price,
+                'hpp_buffer_pct' => $addon->hpp_buffer_pct,
                 'recipe_count' => $summary['recipe_count'],
                 'hpp_hot' => $summary['hpp_hot'],
                 'hpp_ice' => $summary['hpp_ice'],
@@ -403,7 +435,9 @@ class MasterController extends Controller
                 'unit' => $r->unit,
                 'current_stock' => (float) $r->current_stock,
                 'min_stock' => (float) $r->min_stock,
+                'standard_cost' => (float) $r->standard_cost,
                 'last_buy_price' => (float) $r->last_buy_price,
+                'is_actual_higher' => (float) $r->last_buy_price > (float) $r->standard_cost + 0.0001,
                 'status' => $r->stockStatus(),
             ]),
         ]);
@@ -417,8 +451,14 @@ class MasterController extends Controller
             'unit' => ['required', 'string', 'max:32'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
             'min_stock' => ['required', 'numeric', 'min:0'],
-            'last_buy_price' => ['required', 'numeric', 'min:0'],
+            'standard_cost' => ['nullable', 'numeric', 'min:0'],
+            'last_buy_price' => ['nullable', 'numeric', 'min:0'],
         ]);
+
+        $lastBuyPrice = round((float) ($validated['last_buy_price'] ?? 0), 4);
+        $standardCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
+            ? round((float) $validated['standard_cost'], 4)
+            : $lastBuyPrice;
 
         $material = RawMaterial::create([
             'code' => strtoupper(trim($validated['code'])),
@@ -426,7 +466,8 @@ class MasterController extends Controller
             'unit' => $validated['unit'],
             'current_stock' => round((float) ($validated['current_stock'] ?? 0), 3),
             'min_stock' => round((float) $validated['min_stock'], 3),
-            'last_buy_price' => round((float) $validated['last_buy_price'], 2),
+            'standard_cost' => $standardCost,
+            'last_buy_price' => $lastBuyPrice,
         ]);
 
         return response()->json(['message' => 'Bahan baku ditambahkan.', 'raw_material' => $material], 201);
@@ -439,21 +480,28 @@ class MasterController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'unit' => ['required', 'string', 'max:32'],
             'min_stock' => ['required', 'numeric', 'min:0'],
-            'last_buy_price' => ['required', 'numeric', 'min:0'],
+            'standard_cost' => ['nullable', 'numeric', 'min:0'],
+            'last_buy_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $oldPrice = (float) $rawMaterial->last_buy_price;
-        $newPrice = round((float) $validated['last_buy_price'], 2);
+        $oldStandardCost = (float) $rawMaterial->standard_cost;
+        $newStandardCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
+            ? round((float) $validated['standard_cost'], 4)
+            : $oldStandardCost;
+        $newLastBuyPrice = array_key_exists('last_buy_price', $validated) && $validated['last_buy_price'] !== null
+            ? round((float) $validated['last_buy_price'], 4)
+            : (float) $rawMaterial->last_buy_price;
 
         $rawMaterial->update([
             'code' => strtoupper(trim($validated['code'])),
             'name' => $validated['name'],
             'unit' => $validated['unit'],
             'min_stock' => round((float) $validated['min_stock'], 3),
-            'last_buy_price' => $newPrice,
+            'standard_cost' => $newStandardCost,
+            'last_buy_price' => $newLastBuyPrice,
         ]);
 
-        if (abs($oldPrice - $newPrice) >= 0.01) {
+        if (abs($oldStandardCost - $newStandardCost) >= 0.0001) {
             $this->recipes->syncHppByRawMaterial($rawMaterial);
         }
 

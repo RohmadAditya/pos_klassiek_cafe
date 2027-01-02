@@ -41,6 +41,7 @@ class DefaultDataSeeder extends Seeder
             'pb1_enabled' => '0',
             'pb1_rate' => '10',
             'default_drawer_float' => '300000',
+            'default_hpp_buffer_pct' => '0',
         ];
         foreach ($defaults as $key => $val) {
             Setting::setValue($key, $val);
@@ -183,25 +184,25 @@ class DefaultDataSeeder extends Seeder
         }
 
         // 7. Raw Materials (19 Bahan Baku dari Excel Buku Resep Klassiek Cafe)
-        $rawBijiKopi = RawMaterial::updateOrCreate(['code' => 'BHN-001'], ['name' => 'Biji Kopi', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 145]);
-        $rawGulaPasir = RawMaterial::updateOrCreate(['code' => 'BHN-002'], ['name' => 'Gula Pasir', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 18]);
-        $rawAirPanas = RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Air Panas', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1]);
-        $rawAirBiasa = RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Air Biasa', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1]);
-        $rawSkm = RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Susu SKM', 'unit' => 'gram', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 35]);
-        $rawEspresso = RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Espresso', 'unit' => 'ml', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 90]);
-        $rawSusuUht = RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Susu UHT Full Cream', 'unit' => 'ml', 'current_stock' => 10000, 'min_stock' => 2000, 'last_buy_price' => 20]);
-        $rawSirupAren = RawMaterial::updateOrCreate(['code' => 'BHN-008'], ['name' => 'Sirup Gula Aren', 'unit' => 'ml', 'current_stock' => 2000, 'min_stock' => 500, 'last_buy_price' => 45]);
-        $rawEsBatu = RawMaterial::updateOrCreate(['code' => 'BHN-009'], ['name' => 'Es Batu', 'unit' => 'gram', 'current_stock' => 15000, 'min_stock' => 3000, 'last_buy_price' => 5]);
-        $rawTehHitam = RawMaterial::updateOrCreate(['code' => 'BHN-010'], ['name' => 'Teh Hitam Seduh Pekat', 'unit' => 'ml', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 10]);
-        $rawSirupButter = RawMaterial::updateOrCreate(['code' => 'BHN-011'], ['name' => 'Sirup Butterscotch', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110]);
-        $rawSirupCaramel = RawMaterial::updateOrCreate(['code' => 'BHN-012'], ['name' => 'Sirup Salted Caramel', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110]);
-        $rawMatcha = RawMaterial::updateOrCreate(['code' => 'BHN-013'], ['name' => 'Powder Matcha', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 250]);
-        $rawCoklat = RawMaterial::updateOrCreate(['code' => 'BHN-014'], ['name' => 'Powder Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 150]);
-        $rawMeses = RawMaterial::updateOrCreate(['code' => 'BHN-015'], ['name' => 'Meses Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 80]);
-        $rawRoti = RawMaterial::updateOrCreate(['code' => 'BHN-016'], ['name' => 'Roti', 'unit' => 'pcs', 'current_stock' => 100, 'min_stock' => 20, 'last_buy_price' => 2500]);
-        $rawMentega = RawMaterial::updateOrCreate(['code' => 'BHN-017'], ['name' => 'Mentega', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 60]);
-        $rawKeju = RawMaterial::updateOrCreate(['code' => 'BHN-018'], ['name' => 'Keju Balok', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 120]);
-        $rawSrikaya = RawMaterial::updateOrCreate(['code' => 'BHN-019'], ['name' => 'Selai Srikaya', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 75]);
+        $rawBijiKopi = RawMaterial::updateOrCreate(['code' => 'BHN-001'], ['name' => 'Biji Kopi', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 145, 'standard_cost' => 145]);
+        $rawGulaPasir = RawMaterial::updateOrCreate(['code' => 'BHN-002'], ['name' => 'Gula Pasir', 'unit' => 'gram', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 18, 'standard_cost' => 18]);
+        $rawAirPanas = RawMaterial::updateOrCreate(['code' => 'BHN-003'], ['name' => 'Air Panas', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1, 'standard_cost' => 1]);
+        $rawAirBiasa = RawMaterial::updateOrCreate(['code' => 'BHN-004'], ['name' => 'Air Biasa', 'unit' => 'ml', 'current_stock' => 50000, 'min_stock' => 5000, 'last_buy_price' => 1, 'standard_cost' => 1]);
+        $rawSkm = RawMaterial::updateOrCreate(['code' => 'BHN-005'], ['name' => 'Susu SKM', 'unit' => 'gram', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 35, 'standard_cost' => 35]);
+        $rawEspresso = RawMaterial::updateOrCreate(['code' => 'BHN-006'], ['name' => 'Espresso', 'unit' => 'ml', 'current_stock' => 3000, 'min_stock' => 500, 'last_buy_price' => 90, 'standard_cost' => 90]);
+        $rawSusuUht = RawMaterial::updateOrCreate(['code' => 'BHN-007'], ['name' => 'Susu UHT Full Cream', 'unit' => 'ml', 'current_stock' => 10000, 'min_stock' => 2000, 'last_buy_price' => 20, 'standard_cost' => 20]);
+        $rawSirupAren = RawMaterial::updateOrCreate(['code' => 'BHN-008'], ['name' => 'Sirup Gula Aren', 'unit' => 'ml', 'current_stock' => 2000, 'min_stock' => 500, 'last_buy_price' => 45, 'standard_cost' => 45]);
+        $rawEsBatu = RawMaterial::updateOrCreate(['code' => 'BHN-009'], ['name' => 'Es Batu', 'unit' => 'gram', 'current_stock' => 15000, 'min_stock' => 3000, 'last_buy_price' => 5, 'standard_cost' => 5]);
+        $rawTehHitam = RawMaterial::updateOrCreate(['code' => 'BHN-010'], ['name' => 'Teh Hitam Seduh Pekat', 'unit' => 'ml', 'current_stock' => 5000, 'min_stock' => 1000, 'last_buy_price' => 10, 'standard_cost' => 10]);
+        $rawSirupButter = RawMaterial::updateOrCreate(['code' => 'BHN-011'], ['name' => 'Sirup Butterscotch', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110, 'standard_cost' => 110]);
+        $rawSirupCaramel = RawMaterial::updateOrCreate(['code' => 'BHN-012'], ['name' => 'Sirup Salted Caramel', 'unit' => 'ml', 'current_stock' => 1500, 'min_stock' => 300, 'last_buy_price' => 110, 'standard_cost' => 110]);
+        $rawMatcha = RawMaterial::updateOrCreate(['code' => 'BHN-013'], ['name' => 'Powder Matcha', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 250, 'standard_cost' => 250]);
+        $rawCoklat = RawMaterial::updateOrCreate(['code' => 'BHN-014'], ['name' => 'Powder Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 150, 'standard_cost' => 150]);
+        $rawMeses = RawMaterial::updateOrCreate(['code' => 'BHN-015'], ['name' => 'Meses Coklat', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 80, 'standard_cost' => 80]);
+        $rawRoti = RawMaterial::updateOrCreate(['code' => 'BHN-016'], ['name' => 'Roti', 'unit' => 'pcs', 'current_stock' => 100, 'min_stock' => 20, 'last_buy_price' => 2500, 'standard_cost' => 2500]);
+        $rawMentega = RawMaterial::updateOrCreate(['code' => 'BHN-017'], ['name' => 'Mentega', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 60, 'standard_cost' => 60]);
+        $rawKeju = RawMaterial::updateOrCreate(['code' => 'BHN-018'], ['name' => 'Keju Balok', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 120, 'standard_cost' => 120]);
+        $rawSrikaya = RawMaterial::updateOrCreate(['code' => 'BHN-019'], ['name' => 'Selai Srikaya', 'unit' => 'gram', 'current_stock' => 1000, 'min_stock' => 200, 'last_buy_price' => 75, 'standard_cost' => 75]);
 
         // 8. Recipes (BOM) sesuai Excel Buku Resep Klassiek Cafe
         $recipeService = app(\App\Services\RecipeService::class);

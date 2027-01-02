@@ -131,6 +131,7 @@ class RecipeAndStockDeductionTest extends TestCase
             'unit' => 'kg',
             'current_stock' => 1.0,
             'min_stock' => 0.2,
+            'standard_cost' => 150000,
             'last_buy_price' => 150000,
         ]);
         // Susu stocked in ml, Rp 20/ml
@@ -140,6 +141,7 @@ class RecipeAndStockDeductionTest extends TestCase
             'unit' => 'ml',
             'current_stock' => 1000,
             'min_stock' => 200,
+            'standard_cost' => 20,
             'last_buy_price' => 20,
         ]);
         // Cup stocked in pcs, Rp 850/pcs
@@ -149,6 +151,7 @@ class RecipeAndStockDeductionTest extends TestCase
             'unit' => 'pcs',
             'current_stock' => 10,
             'min_stock' => 5,
+            'standard_cost' => 850,
             'last_buy_price' => 850,
         ]);
     }
@@ -189,37 +192,145 @@ class RecipeAndStockDeductionTest extends TestCase
         $this->assertEquals(1500, $this->extraEspresso->fresh()->hpp_price);
     }
 
-    public function test_price_change_via_master_and_purchase_syncs_hpp(): void
+    public function test_standard_cost_syncs_hpp_while_stock_in_does_not_overwrite_hpp(): void
     {
         Sanctum::actingAs($this->owner);
 
+        // Save recipe for Kopi Susu (20g) and Addon Extra Espresso (10g)
         $this->putJson("/api/master/products/{$this->kopiSusu->id}/recipe", [
             'items' => [
                 ['raw_material_id' => $this->bijiKopi->id, 'qty' => 20, 'unit' => 'gram', 'variant_temperature' => 'all'],
             ],
         ])->assertOk();
+        $this->putJson("/api/master/addons/{$this->extraEspresso->id}/recipe", [
+            'items' => [
+                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 10, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+        ])->assertOk();
         $this->assertEquals(3000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(1500, $this->extraEspresso->fresh()->hpp_price);
 
-        // Master update: 150000 -> 200000/kg => 20g = 4000
+        // 1. Update standard_cost via Master Raw Material: 150000 -> 200000/kg => 20g = 4000, 10g = 2000
         $this->putJson("/api/master/raw-materials/{$this->bijiKopi->id}", [
             'code' => 'BHN-KOPI',
             'name' => 'Biji Kopi',
             'unit' => 'kg',
             'min_stock' => 0.2,
-            'last_buy_price' => 200000,
+            'standard_cost' => 200000,
+            'last_buy_price' => 150000,
         ])->assertOk();
         $this->assertEquals(4000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(2000, $this->extraEspresso->fresh()->hpp_price);
 
-        // Purchase update: 200000 -> 250000/kg => 20g = 5000
-        $this->postJson('/api/purchases', [
+        // 2. Purchase Stock In using subtotal (Harga Beli) Rp 250.000 for 1 kg:
+        //    last_buy_price updates to 250000, but standard_cost stays 200000 and HPP stays 4000!
+        $purResp = $this->postJson('/api/purchases', [
             'funding_source' => 'cash_drawer',
             'expense_type' => 'raw_material_stock',
             'shift_id' => $this->shift->id,
             'items' => [
-                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 1, 'unit_cost' => 250000],
+                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 1, 'subtotal' => 250000],
             ],
         ])->assertCreated();
+        $this->assertEquals(250000, (float) $this->bijiKopi->fresh()->last_buy_price);
+        $this->assertEquals(200000, (float) $this->bijiKopi->fresh()->standard_cost);
+        $this->assertEquals(4000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(250000, (float) $purResp->json('purchase.total_amount'));
+
+        // 3. Inline standard_cost update inside Recipe Modal syncs both Kopi Susu & sibling Extra Espresso
+        $this->putJson("/api/master/products/{$this->kopiSusu->id}/recipe", [
+            'items' => [
+                [
+                    'raw_material_id' => $this->bijiKopi->id,
+                    'qty' => 20,
+                    'unit' => 'gram',
+                    'variant_temperature' => 'all',
+                    'standard_cost' => 250000,
+                ],
+            ],
+        ])->assertOk();
+        $this->assertEquals(250000, (float) $this->bijiKopi->fresh()->standard_cost);
         $this->assertEquals(5000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(2500, $this->extraEspresso->fresh()->hpp_price);
+    }
+
+    public function test_stock_in_computes_unit_cost_from_harga_beli_subtotal_without_rounding_drift(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        // Beli 3000 ml susu seharga Rp 58.000 => unit_cost = 19.3333 / ml, total_amount = exact 58.000
+        $resp = $this->postJson('/api/purchases', [
+            'funding_source' => 'cash_drawer',
+            'expense_type' => 'raw_material_stock',
+            'shift_id' => $this->shift->id,
+            'items' => [
+                ['raw_material_id' => $this->susuUht->id, 'qty' => 3000, 'subtotal' => 58000],
+            ],
+        ])->assertCreated();
+
+        $this->assertEquals(58000, (float) $resp->json('purchase.total_amount'));
+        $this->assertEquals(19.3333, (float) $resp->json('purchase.items.0.unit_cost'));
+        $this->assertEquals(58000, (float) $resp->json('purchase.items.0.subtotal'));
+        $this->assertEquals(19.3333, (float) $this->susuUht->fresh()->last_buy_price);
+        // Standard cost untouched
+        $this->assertEquals(20, (float) $this->susuUht->fresh()->standard_cost);
+    }
+
+    public function test_hpp_buffer_pct_applies_to_pricing_reference_only_and_not_pos_accounting(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        // Set global default buffer 10%
+        $this->putJson('/api/settings', [
+            'cafe_name' => 'Klassiek Cafe',
+            'default_hpp_buffer_pct' => 10,
+        ])->assertOk();
+
+        // Save recipe for Kopi Susu: 20g * 150 = 3000 base HPP, inherit global 10% => buffered 3300
+        $r1 = $this->putJson("/api/master/products/{$this->kopiSusu->id}/recipe", [
+            'hpp_buffer_pct' => null,
+            'items' => [
+                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 20, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+        ])->assertOk();
+
+        $this->assertEquals(3000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(10, (float) $r1->json('recipe.effective_hpp_buffer_pct'));
+        $this->assertEquals(3300, (float) $r1->json('recipe.hpp_hot_buffered'));
+
+        // Override per-product buffer to 15% => buffered 3450, base HPP still 3000
+        $r2 = $this->putJson("/api/master/products/{$this->kopiSusu->id}/recipe", [
+            'hpp_buffer_pct' => 15,
+            'items' => [
+                ['raw_material_id' => $this->bijiKopi->id, 'qty' => 20, 'unit' => 'gram', 'variant_temperature' => 'all'],
+            ],
+        ])->assertOk();
+
+        $this->assertEquals(3000, $this->kopiSusu->fresh()->hpp_price);
+        $this->assertEquals(15, (float) $r2->json('recipe.effective_hpp_buffer_pct'));
+        $this->assertEquals(3450, (float) $r2->json('recipe.hpp_hot_buffered'));
+
+        // Sell 1 cup at POS: sale_items.unit_hpp_price & Ledger 5101 must use base HPP (3000), NOT 3450 (Opsi 2)
+        $saleResp = $this->postJson('/api/sales', [
+            'order_type' => 'dine_in',
+            'shift_id' => $this->shift->id,
+            'payment_method_id' => $this->pmTunai->id,
+            'paid_amount' => 25000,
+            'items' => [
+                ['product_id' => $this->kopiSusu->id, 'qty' => 1, 'variant_temperature' => 'hot'],
+            ],
+        ])->assertCreated();
+
+        $saleId = $saleResp->json('sale.id');
+        $sale = Sale::with('items')->findOrFail($saleId);
+        $this->assertEquals(3000, (float) $sale->items->first()->unit_hpp_price);
+
+        $coa5101 = ChartOfAccount::where('code', '5101')->firstOrFail();
+        $hppDebit = (float) LedgerEntry::where('source_type', 'sale')
+            ->where('source_id', $saleId)
+            ->where('coa_id', $coa5101->id)
+            ->sum('debit');
+        $this->assertEquals(3000, $hppDebit);
     }
 
     public function test_pos_sale_deducts_stock_accurately_and_allows_negative_with_warning(): void

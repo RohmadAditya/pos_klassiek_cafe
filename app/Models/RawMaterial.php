@@ -7,12 +7,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RawMaterial extends Model
 {
-    protected $fillable = ['code', 'name', 'unit', 'current_stock', 'min_stock', 'last_buy_price'];
+    protected $fillable = ['code', 'name', 'unit', 'current_stock', 'min_stock', 'last_buy_price', 'standard_cost'];
 
     protected $casts = [
         'current_stock' => 'float',
         'min_stock' => 'float',
         'last_buy_price' => 'float',
+        'standard_cost' => 'float',
     ];
 
     public function movements(): HasMany

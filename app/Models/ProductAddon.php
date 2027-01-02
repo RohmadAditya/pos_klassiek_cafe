@@ -7,10 +7,11 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class ProductAddon extends Model
 {
-    protected $fillable = ['name', 'hpp_price', 'sell_price', 'is_active'];
+    protected $fillable = ['name', 'hpp_price', 'hpp_buffer_pct', 'sell_price', 'is_active'];
 
     protected $casts = [
         'hpp_price' => 'float',
+        'hpp_buffer_pct' => 'float',
         'sell_price' => 'float',
         'is_active' => 'boolean',
     ];
@@ -34,9 +35,24 @@ class ProductAddon extends Model
         ];
 
         if ($canSeeHpp) {
-            $data['hpp_price'] = (float) $this->hpp_price;
+            $hpp = (float) $this->hpp_price;
+            $sellPrice = (float) $this->sell_price;
+            $bufferPct = $meta['effective_hpp_buffer_pct'];
+            $hppBuffered = round($hpp * (1 + ($bufferPct / 100)), 2);
+            $safeMargin = round($sellPrice - $hppBuffered, 2);
+            $safeMarginPct = $sellPrice > 0 ? round(($safeMargin / $sellPrice) * 100, 1) : 0.0;
+
+            $data['hpp_price'] = $hpp;
             $data['hpp_hot'] = $meta['hpp_hot'];
             $data['hpp_ice'] = $meta['hpp_ice'];
+            $data['hpp_buffer_pct'] = $this->hpp_buffer_pct !== null ? (float) $this->hpp_buffer_pct : null;
+            $data['effective_hpp_buffer_pct'] = $bufferPct;
+            $data['hpp_buffered'] = $hppBuffered;
+            $data['hpp_hot_buffered'] = $meta['hpp_hot_buffered'];
+            $data['hpp_ice_buffered'] = $meta['hpp_ice_buffered'];
+            $data['safe_margin'] = $safeMargin;
+            $data['safe_margin_pct'] = $safeMarginPct;
+            $data['has_price_alert'] = $meta['has_price_alert'];
         }
 
         return $data;
