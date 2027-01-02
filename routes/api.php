@@ -50,6 +50,7 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('permission:warehouse.read,warehouse_stock_out.read,warehouse_movements.read,purchases_stock_in.read,warehouse_opname.read');
     Route::get('/warehouse/movements', [WarehouseController::class, 'movements'])
         ->middleware('permission:warehouse_movements.read');
+    Route::post('/warehouse/opening-stock', [WarehouseController::class, 'openingStock'])->middleware('permission:special.approve_opname');
     Route::post('/warehouse/stock-out', [WarehouseController::class, 'stockOut'])->middleware('permission:warehouse_stock_out.create');
     Route::put('/warehouse/stock-out/{movement}', [WarehouseController::class, 'updateStockOut'])->middleware('permission:warehouse_stock_out.update');
     Route::delete('/warehouse/stock-out/{movement}', [WarehouseController::class, 'destroyStockOut'])->middleware('permission:warehouse_stock_out.delete');

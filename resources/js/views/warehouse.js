@@ -417,11 +417,218 @@ function openOpnameDetailModal(opname, onDone) {
   });
 }
 
+function openOpeningStockModal(materials, onDone) {
+  const today = new Date().toISOString().slice(0, 10);
+  let rows = [{ raw_material_id: '', qty: '', unit_cost: '' }];
+
+  const getMat = (id) => materials.find((m) => String(m.id) === String(id)) || null;
+
+  const updateSummary = () => {
+    const dialog = document.getElementById('modalDialog');
+    if (!dialog) return;
+    let grandTotal = 0;
+    rows.forEach((r, idx) => {
+      const q = Number(r.qty) || 0;
+      const c = Number(r.unit_cost) || 0;
+      const val = Math.round(q * c);
+      grandTotal += val;
+      const el = dialog.querySelector(`[data-os-val="${idx}"]`);
+      if (el) el.textContent = formatRupiah(val);
+    });
+    const totalEl = document.getElementById('osGrandTotal');
+    if (totalEl) totalEl.textContent = formatRupiah(grandTotal);
+  };
+
+  const renderModal = () => {
+    openModal(
+      `
+      <div class="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#3E2415] text-[#FAF6F0] flex items-start sm:items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <h3 class="font-bold text-sm sm:text-base leading-tight">Input Stok Awal Bahan Baku</h3>
+          <p class="text-[11px] text-[#E5DACB]/80 mt-0.5 leading-snug">Menambah saldo awal persediaan (+qty) dan otomatis menjurnal Debit 1201 Persediaan / Kredit 3101 Modal Pemilik.</p>
+        </div>
+        <button type="button" onclick="window.KlassiekApp.closeModal()" class="p-1.5 rounded-xl text-[#E5DACB] hover:bg-white/10 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="openingStockModalForm" class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-[#3E2415] mb-1">Tanggal Stok Awal</label>
+            <input name="opening_date" type="date" value="${today}" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+          </div>
+          <div>
+            <label class="block font-bold text-[#3E2415] mb-1">Keterangan (Opsional)</label>
+            <input name="notes" type="text" placeholder="Contoh: Saldo awal gudang per pembukaan sistem" class="w-full px-3 py-2.5 sm:py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <label class="font-bold text-[#3E2415]">Daftar Bahan Baku</label>
+          <button type="button" id="osAddRowBtn" class="px-2.5 py-1 rounded-lg bg-[#B87A3D]/10 text-[#B87A3D] font-bold hover:bg-[#B87A3D]/20">+ Tambah Baris</button>
+        </div>
+
+        <div class="space-y-3">
+          ${rows
+            .map((row, idx) => {
+              const mat = getMat(row.raw_material_id);
+              const hasExisting = mat && (Number(mat.current_stock) > 0 || mat.has_movements);
+              const lineVal = Math.round((Number(row.qty) || 0) * (Number(row.unit_cost) || 0));
+              return `
+              <div class="p-3 sm:p-3.5 rounded-xl bg-[#FAF6F0] border ${hasExisting ? 'border-[#F59E0B]/70' : 'border-[#E5DACB]'} space-y-2.5">
+                <div class="grid grid-cols-12 gap-2.5 sm:gap-2 items-end">
+                  <div class="col-span-10 sm:col-span-5 min-w-0 order-1">
+                    <label class="block text-[10px] font-bold text-[#6E5849] mb-1">Bahan Baku</label>
+                    <select data-os-mat="${idx}" class="w-full px-2.5 py-2.5 sm:py-2 rounded-lg bg-white border border-[#E5DACB] text-xs outline-none focus:border-[#B87A3D]">
+                      <option value="">Pilih Bahan Baku...</option>
+                      ${materials
+                        .map(
+                          (m) =>
+                            `<option value="${m.id}" ${String(row.raw_material_id) === String(m.id) ? 'selected' : ''}>${escapeHtml(m.name)} (Stok: ${m.current_stock} ${escapeHtml(m.unit)})</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+                  <div class="col-span-2 sm:col-span-1 flex justify-end sm:justify-center pb-2 order-2 sm:order-5">
+                    <button type="button" data-os-rm="${idx}" class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors ${rows.length <= 1 ? 'opacity-40 pointer-events-none' : ''}" title="Hapus baris">
+                      <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                  <div class="col-span-5 sm:col-span-2 order-3 sm:order-2">
+                    <label class="block text-[10px] font-bold text-[#6E5849] mb-1 truncate">Qty Awal${mat ? ` (${escapeHtml(mat.unit)})` : ''}</label>
+                    <input data-os-qty="${idx}" type="text" inputmode="decimal" data-an="qty" value="${escapeHtml(row.qty)}" placeholder="0" class="w-full px-2.5 py-2.5 sm:py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none focus:border-[#B87A3D]" />
+                  </div>
+                  <div class="col-span-7 sm:col-span-2 order-4 sm:order-3">
+                    <label class="block text-[10px] font-bold text-[#6E5849] mb-1">Harga / Satuan</label>
+                    <input data-os-cost="${idx}" type="number" step="0.01" min="0" value="${escapeHtml(row.unit_cost)}" placeholder="0" class="w-full px-2.5 py-2.5 sm:py-2 rounded-lg bg-white border border-[#E5DACB] font-finance outline-none focus:border-[#B87A3D]" />
+                  </div>
+                  <div class="col-span-12 sm:col-span-2 flex sm:block items-center justify-between pt-2 mt-0.5 border-t border-[#E5DACB]/70 sm:border-0 sm:pt-0 sm:mt-0 sm:text-right order-5 sm:order-4">
+                    <label class="block text-[10px] font-bold text-[#6E5849] sm:mb-1">Nilai Aset</label>
+                    <div data-os-val="${idx}" class="sm:py-2 font-finance font-bold text-sm sm:text-xs text-[#3E2415] whitespace-nowrap">${formatRupiah(lineVal)}</div>
+                  </div>
+                </div>
+                ${
+                  hasExisting
+                    ? `<div class="flex items-start gap-1.5 px-2.5 py-2 rounded-lg bg-[#FEF3C7] text-[#92400E] text-[11px] leading-snug">
+                         <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
+                         <span>Bahan ini sudah memiliki stok (${mat.current_stock} ${escapeHtml(mat.unit)}) atau riwayat mutasi. Input ini akan <strong>menambah (+qty)</strong> ke stok saat ini.</span>
+                       </div>`
+                    : ''
+                }
+              </div>`;
+            })
+            .join('')}
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-[#F3ECE1] border border-[#E5DACB] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="text-[11px] text-[#6E5849] leading-snug">
+            <strong class="text-[#3E2415]">Jurnal Otomatis:</strong> Debit <code>1201 Persediaan</code> / Kredit <code>3101 Modal Pemilik</code> (tidak memotong Kas/Bank &amp; tidak mengubah Laba Rugi).
+          </div>
+          <div class="flex sm:block items-center justify-between gap-2 pt-2 border-t border-[#E5DACB]/80 sm:border-0 sm:pt-0 sm:text-right shrink-0">
+            <span class="block text-[10px] text-[#6E5849] uppercase font-bold">Total Nilai Awal</span>
+            <span id="osGrandTotal" class="font-finance font-bold text-base text-[#3E2415] whitespace-nowrap">Rp 0</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-[#E5DACB]">
+          <button type="button" onclick="window.KlassiekApp.closeModal()" class="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl border border-[#E5DACB] font-semibold">Batal</button>
+          <button type="submit" class="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold">Simpan Stok Awal</button>
+        </div>
+      </form>`,
+      'max-w-3xl'
+    );
+
+    const dialog = document.getElementById('modalDialog');
+    updateSummary();
+
+    document.getElementById('osAddRowBtn')?.addEventListener('click', () => {
+      rows.push({ raw_material_id: '', qty: '', unit_cost: '' });
+      renderModal();
+    });
+
+    dialog?.querySelectorAll('[data-os-mat]').forEach((s) =>
+      s.addEventListener('change', (e) => {
+        const idx = Number(s.dataset.osMat);
+        rows[idx].raw_material_id = e.target.value;
+        const m = getMat(e.target.value);
+        if (m) {
+          const defaultCost = Number(m.last_buy_price) > 0 ? Number(m.last_buy_price) : Number(m.standard_cost || 0);
+          rows[idx].unit_cost = defaultCost > 0 ? String(defaultCost) : '';
+        }
+        renderModal();
+      })
+    );
+
+    dialog?.querySelectorAll('[data-os-qty]').forEach((i) =>
+      i.addEventListener('input', (e) => {
+        const idx = Number(i.dataset.osQty);
+        rows[idx].qty = e.target.value.trim() === '' ? '' : getNumericValue(e.target, 0);
+        updateSummary();
+      })
+    );
+
+    dialog?.querySelectorAll('[data-os-cost]').forEach((i) =>
+      i.addEventListener('input', (e) => {
+        const idx = Number(i.dataset.osCost);
+        rows[idx].unit_cost = e.target.value.trim() === '' ? '' : Math.max(0, Number(e.target.value) || 0);
+        updateSummary();
+      })
+    );
+
+    dialog?.querySelectorAll('[data-os-rm]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (rows.length > 1) {
+          rows.splice(Number(b.dataset.osRm), 1);
+          renderModal();
+        }
+      })
+    );
+
+    document.getElementById('openingStockModalForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const items = rows
+        .filter((r) => r.raw_material_id && Number(r.qty) > 0)
+        .map((r) => ({
+          raw_material_id: Number(r.raw_material_id),
+          qty: Number(r.qty),
+          unit_cost: r.unit_cost === '' ? null : Number(r.unit_cost),
+        }));
+
+      if (items.length === 0) {
+        showToast('Pilih minimal 1 bahan baku dengan Qty Awal lebih dari 0.', 'warning');
+        return;
+      }
+
+      const payload = {
+        opening_date: f.opening_date.value || null,
+        notes: f.notes.value.trim() || null,
+        items,
+      };
+
+      await withSubmitGuard(f, async () => {
+        try {
+          const resp = await apiFetch('/api/warehouse/opening-stock', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          closeModal();
+          showToast(resp.message, 'success');
+          onDone();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }, { loadingText: 'Menyimpan...' });
+    });
+  };
+
+  renderModal();
+}
+
 // 1. STOK GUDANG SAAT INI
 export async function renderWarehouseStockView(container) {
   const { renderId, signal } = getViewRenderState();
   const canSeeAsset = canAny('warehouse_movements.read', 'purchases_stock_in.read', 'reports.read');
   const canCreateStockOut = can('warehouse_stock_out.create');
+  const canInputOpeningStock = ['owner', 'superadmin'].includes(store.user?.role) && can('special.approve_opname');
   const canUpdateMat = can('master_raw_materials.update');
   const canDeleteMat = can('master_raw_materials.delete');
   let overview;
@@ -442,20 +649,33 @@ export async function renderWarehouseStockView(container) {
         <h1 class="font-brand font-bold text-2xl text-[#3E2415]">Stok Gudang Saat Ini</h1>
         <p class="text-xs text-[#6E5849]">Pantau saldo stok bahan baku real-time, batas stok minimum, dan estimasi nilai aset gudang.</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2.5">
+      <div class="w-full sm:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-2.5">
         ${
           canSeeAsset
-            ? `<div class="px-4 py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card">
-                 <span class="text-[10.5px] text-[#6E5849] block">Estimasi Nilai Aset Gudang</span>
-                 <span class="font-finance font-bold text-sm text-[#3E2415]">${formatRupiah(overview.total_asset_value || 0)}</span>
+            ? `<div class="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl bg-white border border-[#E5DACB] shadow-card flex sm:block items-center justify-between gap-2">
+                 <span class="text-[11px] sm:text-[10.5px] text-[#6E5849] block">Estimasi Nilai Aset Gudang</span>
+                 <span class="font-finance font-bold text-sm text-[#3E2415] whitespace-nowrap">${formatRupiah(overview.total_asset_value || 0)}</span>
                </div>`
             : ''
         }
         ${
-          canCreateStockOut
-            ? `<button id="whQuickStockOutBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs">
-                 <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#B87A3D]"></i> Catat Stock Out
-               </button>`
+          canInputOpeningStock || canCreateStockOut
+            ? `<div class="grid ${canInputOpeningStock && canCreateStockOut ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:items-center gap-2">
+                 ${
+                   canInputOpeningStock
+                     ? `<button id="whOpeningStockBtn" class="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold shadow-xs whitespace-nowrap">
+                          <i data-lucide="package-plus" class="w-4 h-4 shrink-0"></i> <span>Input Stok Awal</span>
+                        </button>`
+                     : ''
+                 }
+                 ${
+                   canCreateStockOut
+                     ? `<button id="whQuickStockOutBtn" class="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-[#3E2415] hover:bg-[#2A170D] text-white text-xs font-semibold shadow-xs whitespace-nowrap">
+                          <i data-lucide="arrow-up-right" class="w-4 h-4 text-[#B87A3D] shrink-0"></i> <span>Catat Stock Out</span>
+                        </button>`
+                     : ''
+                 }
+               </div>`
             : ''
         }
       </div>
@@ -537,6 +757,7 @@ export async function renderWarehouseStockView(container) {
   refreshIcons();
   enhanceContainerUI(container);
 
+  document.getElementById('whOpeningStockBtn')?.addEventListener('click', () => openOpeningStockModal(materials, reload));
   document.getElementById('whQuickStockOutBtn')?.addEventListener('click', () => window.KlassiekApp.navigateTo('warehouse-stock-out'));
   document.getElementById('whOverviewTable')?.addEventListener('click', (e) => {
     const soBtn = e.target.closest('.wh-row-so');
@@ -821,6 +1042,9 @@ function getMovementTargetView(mv) {
 }
 
 function getMovementBadge(mv) {
+  if (mv.type === 'opening_stock' || mv.reference_type === 'opening_stock') {
+    return { cls: 'bg-[#CCFBF1] text-[#0F766E]', text: 'STOK AWAL' };
+  }
   if (mv.reference_type === 'sale') {
     return { cls: 'bg-[#E0E7FF] text-[#3730A3]', text: 'OTOMATIS POS' };
   }
@@ -894,6 +1118,7 @@ export async function renderWarehouseMovementsView(container) {
         </select>
         <select name="type" data-s2-skip class="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E5DACB] outline-none focus:border-[#B87A3D]">
           <option value="all" ${movementsFilter.type === 'all' ? 'selected' : ''}>Semua Tipe</option>
+          <option value="opening_stock" ${movementsFilter.type === 'opening_stock' ? 'selected' : ''}>Stok Awal</option>
           <option value="stock_in" ${movementsFilter.type === 'stock_in' ? 'selected' : ''}>Stock In (Beli/Void)</option>
           <option value="stock_out" ${movementsFilter.type === 'stock_out' ? 'selected' : ''}>Stock Out (POS/Manual)</option>
           <option value="stock_opname" ${movementsFilter.type === 'stock_opname' ? 'selected' : ''}>Stok Opname</option>

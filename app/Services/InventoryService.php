@@ -755,4 +755,108 @@ class InventoryService
             $locked->delete();
         });
     }
+
+    /**
+     * Record opening stock for one or more raw materials.
+     * Adds +qty to current_stock, logs warehouse_movements (type = opening_stock),
+     * and posts Debit 1201 Persediaan / Credit 3101 Modal Pemilik without touching cash/bank or P&L.
+     *
+     * @param  array<int, array{raw_material_id: int, qty: float, unit_cost?: float|null}>  $items
+     */
+    public function recordOpeningStock(User $actor, array $items, ?string $notes = null, ?string $openingDate = null): array
+    {
+        return DB::transaction(function () use ($actor, $items, $notes, $openingDate) {
+            $entryDate = $openingDate
+                ? Carbon::parse($openingDate, config('app.timezone'))->setTimeFrom(now())
+                : now();
+            $referenceNo = 'OPEN-' . $entryDate->format('Ymd') . '-' . strtoupper(Str::random(4));
+
+            $movements = [];
+            $totalValue = 0.0;
+            $summaryItems = [];
+
+            foreach ($items as $item) {
+                $material = RawMaterial::lockForUpdate()->findOrFail($item['raw_material_id']);
+                $qty = round((float) $item['qty'], 3);
+                if ($qty <= 0) {
+                    throw ValidationException::withMessages([
+                        'items' => ["Kuantitas stok awal untuk {$material->name} harus lebih dari 0."],
+                    ]);
+                }
+
+                $unitCost = array_key_exists('unit_cost', $item) && $item['unit_cost'] !== null && $item['unit_cost'] !== ''
+                    ? round(max(0.0, (float) $item['unit_cost']), 4)
+                    : ((float) $material->last_buy_price > 0 ? (float) $material->last_buy_price : (float) $material->standard_cost);
+
+                $lineValue = round($qty * $unitCost, 2);
+                $totalValue = round($totalValue + $lineValue, 2);
+
+                $before = (float) $material->current_stock;
+                $after = round($before + $qty, 3);
+
+                $updates = ['current_stock' => $after];
+                if ((float) $material->last_buy_price <= 0 && $unitCost > 0) {
+                    $updates['last_buy_price'] = $unitCost;
+                }
+                $material->update($updates);
+
+                $movementNote = "[{$referenceNo}] Stok Awal"
+                    . ($unitCost > 0 ? ' @ Rp ' . number_format($unitCost, 2, ',', '.') : '')
+                    . ($notes ? " — {$notes}" : '');
+
+                $movement = WarehouseMovement::create([
+                    'raw_material_id' => $material->id,
+                    'user_id' => $actor->id,
+                    'type' => 'opening_stock',
+                    'reference_type' => 'opening_stock',
+                    'reference_id' => null,
+                    'qty' => $qty,
+                    'stock_before' => $before,
+                    'stock_after' => $after,
+                    'notes' => $movementNote,
+                ]);
+                if ($openingDate) {
+                    $movement->forceFill(['created_at' => $entryDate, 'updated_at' => $entryDate])->save();
+                }
+
+                $movements[] = $movement->load(['rawMaterial', 'user']);
+                $summaryItems[] = [
+                    'raw_material_id' => $material->id,
+                    'code' => $material->code,
+                    'name' => $material->name,
+                    'qty' => $qty,
+                    'unit' => $material->unit,
+                    'unit_cost' => $unitCost,
+                    'line_value' => $lineValue,
+                ];
+            }
+
+            if ($totalValue > 0) {
+                $this->ledger->recordOpeningStock($referenceNo, $totalValue, $entryDate, $notes);
+            }
+
+            $this->auditLog->record(
+                $actor,
+                'opening_stock_recorded',
+                'warehouse_opening_stock',
+                null,
+                null,
+                [
+                    'reference_no' => $referenceNo,
+                    'total_value' => $totalValue,
+                    'items_count' => count($movements),
+                    'items' => $summaryItems,
+                    'notes' => $notes,
+                ]
+            );
+
+            return [
+                'reference_no' => $referenceNo,
+                'opening_date' => $entryDate->toDateString(),
+                'total_value' => $totalValue,
+                'items_count' => count($movements),
+                'movements' => $movements,
+            ];
+        });
+    }
 }

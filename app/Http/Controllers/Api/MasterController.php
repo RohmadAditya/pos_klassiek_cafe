@@ -443,7 +443,7 @@ class MasterController extends Controller
         ]);
     }
 
-    public function rawMaterialsStore(Request $request): JsonResponse
+    public function rawMaterialsStore(Request $request, \App\Services\InventoryService $inventory): JsonResponse
     {
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:64', 'unique:raw_materials,code'],
@@ -459,16 +459,35 @@ class MasterController extends Controller
         $standardCost = array_key_exists('standard_cost', $validated) && $validated['standard_cost'] !== null
             ? round((float) $validated['standard_cost'], 4)
             : $lastBuyPrice;
+        $initialStock = round((float) ($validated['current_stock'] ?? 0), 3);
 
-        $material = RawMaterial::create([
-            'code' => strtoupper(trim($validated['code'])),
-            'name' => $validated['name'],
-            'unit' => $validated['unit'],
-            'current_stock' => round((float) ($validated['current_stock'] ?? 0), 3),
-            'min_stock' => round((float) $validated['min_stock'], 3),
-            'standard_cost' => $standardCost,
-            'last_buy_price' => $lastBuyPrice,
-        ]);
+        $material = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $validated, $lastBuyPrice, $standardCost, $initialStock, $inventory) {
+            $mat = RawMaterial::create([
+                'code' => strtoupper(trim($validated['code'])),
+                'name' => $validated['name'],
+                'unit' => $validated['unit'],
+                'current_stock' => 0,
+                'min_stock' => round((float) $validated['min_stock'], 3),
+                'standard_cost' => $standardCost,
+                'last_buy_price' => $lastBuyPrice,
+            ]);
+
+            if ($initialStock > 0) {
+                $unitCost = $lastBuyPrice > 0 ? $lastBuyPrice : $standardCost;
+                $inventory->recordOpeningStock(
+                    $request->user(),
+                    [[
+                        'raw_material_id' => $mat->id,
+                        'qty' => $initialStock,
+                        'unit_cost' => $unitCost,
+                    ]],
+                    'Stok awal saat tambah bahan baku'
+                );
+                $mat->refresh();
+            }
+
+            return $mat;
+        });
 
         return response()->json(['message' => 'Bahan baku ditambahkan.', 'raw_material' => $material], 201);
     }

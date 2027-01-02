@@ -706,6 +706,7 @@ class ReportService
 
         $rows = $materials->map(function (RawMaterial $mat) use ($periodAgg, $afterNetByMat) {
             $agg = $periodAgg->get($mat->id) ?? collect();
+            $openingStock = round((float) $agg->where('type', 'opening_stock')->sum('total_qty'), 3);
             $stockIn = round((float) $agg->where('type', 'stock_in')->sum('total_qty'), 3);
             $stockOutRows = $agg->where('type', 'stock_out');
             $stockOut = round((float) $stockOutRows->sum('total_qty'), 3);
@@ -715,7 +716,7 @@ class ReportService
 
             $afterNet = (float) ($afterNetByMat->get($mat->id) ?? 0);
             $endPeriodStock = round((float) $mat->current_stock - $afterNet, 3);
-            $netPeriodChange = round($stockIn - $stockOut + $opnameAdj, 3);
+            $netPeriodChange = round($openingStock + $stockIn - $stockOut + $opnameAdj, 3);
             $startPeriodStock = round($endPeriodStock - $netPeriodChange, 3);
 
             $assetValue = round($endPeriodStock * (float) $mat->last_buy_price, 2);
@@ -726,6 +727,7 @@ class ReportService
                 'name' => $mat->name,
                 'unit' => $mat->unit,
                 'start_stock' => $startPeriodStock,
+                'opening_stock' => $openingStock,
                 'stock_in' => $stockIn,
                 'stock_out' => $stockOut,
                 'stock_out_pos' => $stockOutPos,

@@ -15,7 +15,7 @@ class WarehouseController extends Controller
 {
     public function overview(Request $request): JsonResponse
     {
-        $materials = RawMaterial::orderBy('name')->get()->map(fn (RawMaterial $m) => [
+        $materials = RawMaterial::withCount('movements')->orderBy('name')->get()->map(fn (RawMaterial $m) => [
             'id' => $m->id,
             'code' => $m->code,
             'name' => $m->name,
@@ -23,7 +23,9 @@ class WarehouseController extends Controller
             'current_stock' => (float) $m->current_stock,
             'min_stock' => (float) $m->min_stock,
             'last_buy_price' => (float) $m->last_buy_price,
+            'standard_cost' => (float) $m->standard_cost,
             'asset_value' => round((float) $m->current_stock * (float) $m->last_buy_price, 2),
+            'has_movements' => (int) ($m->movements_count ?? 0) > 0,
             'status' => $m->stockStatus(),
         ]);
 
@@ -97,6 +99,34 @@ class WarehouseController extends Controller
             ],
             'raw_materials' => RawMaterial::orderBy('name')->get(['id', 'code', 'name', 'unit']),
         ]);
+    }
+
+    public function openingStock(Request $request, InventoryService $inventory): JsonResponse
+    {
+        if (! in_array($request->user()->role, [User::ROLE_OWNER, User::ROLE_SUPERADMIN], true)) {
+            return response()->json(['message' => 'Hanya Owner atau Superadmin yang berwenang mencatat Stok Awal.'], 403);
+        }
+
+        $validated = $request->validate([
+            'opening_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.raw_material_id' => ['required', 'integer', 'exists:raw_materials,id'],
+            'items.*.qty' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit_cost' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $result = $inventory->recordOpeningStock(
+            $request->user(),
+            $validated['items'],
+            $validated['notes'] ?? null,
+            $validated['opening_date'] ?? null
+        );
+
+        return response()->json([
+            'message' => "Stok Awal {$result['reference_no']} berhasil dicatat ({$result['items_count']} bahan baku).",
+            'opening_stock' => $result,
+        ], 201);
     }
 
     public function stockOut(Request $request, InventoryService $inventory): JsonResponse

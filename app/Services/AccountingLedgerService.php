@@ -514,4 +514,39 @@ class AccountingLedgerService
             $lines
         );
     }
+
+    public function recordOpeningStock(
+        string $referenceNo,
+        float $totalValue,
+        Carbon|string|null $date = null,
+        ?string $notes = null
+    ): void {
+        $amount = round($totalValue, 2);
+        if ($amount <= 0) {
+            return;
+        }
+
+        $inventoryCoa = $this->coa('1201');
+        $equityCoa = $this->coa('3101');
+        $suffix = $notes ? " — {$notes}" : '';
+
+        $this->postEntries(
+            $referenceNo,
+            'opening_stock',
+            null,
+            $date ?? now(),
+            [
+                [
+                    'coa' => $inventoryCoa,
+                    'debit' => $amount,
+                    'description' => "Stok awal persediaan bahan baku ({$referenceNo}){$suffix}",
+                ],
+                [
+                    'coa' => $equityCoa,
+                    'credit' => $amount,
+                    'description' => "Modal pemilik atas stok awal bahan baku ({$referenceNo}){$suffix}",
+                ],
+            ]
+        );
+    }
 }
